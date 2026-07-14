@@ -1,0 +1,27 @@
+name: sdd
+agents:
+  - codex
+  - claude-code
+skills:
+  - source: sdd
+    complete: true
+    include:
+      - sdd-api
+      - sdd-clarify
+      - sdd-classify-size
+      - sdd-data-model
+      - sdd-decide-adr
+      - sdd-design
+      - sdd-fix
+      - sdd-glossary
+      - sdd-implement
+      - sdd-interview
+      - sdd-plan-tests
+      - sdd-review
+      - sdd-roadmap
+      - sdd-sequences
+      - sdd-ship
+      - sdd-specify
+      - sdd-start
+      - sdd-survey
+      - sdd-tasks

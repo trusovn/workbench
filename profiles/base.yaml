@@ -1,0 +1,10 @@
+name: base
+agents:
+  - codex
+  - claude-code
+skills:
+  - source: personal-skills
+    include:
+      - ask-user-questions
+      - idea-challenger
+      - session-handoff

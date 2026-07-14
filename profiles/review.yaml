@@ -1,0 +1,8 @@
+name: review
+agents:
+  - codex
+  - claude-code
+skills:
+  - source: openrouter-reviewer
+    include:
+      - openrouter-review

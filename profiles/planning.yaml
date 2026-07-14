@@ -1,0 +1,9 @@
+name: planning
+agents:
+  - codex
+  - claude-code
+skills:
+  - source: personal-skills
+    include:
+      - idea-brief
+      - idea-investigator

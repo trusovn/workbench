@@ -1,0 +1,10 @@
+sources:
+  personal-skills:
+    path: skill-sources/personal-skills
+    kind: skill-collection
+  sdd:
+    path: skill-sources/sdd
+    kind: skill-collection
+  openrouter-reviewer:
+    path: repos/openrouter-reviewer
+    kind: tool-repository

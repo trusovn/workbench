@@ -1,0 +1,240 @@
+#!/usr/bin/env ruby
+
+require "open3"
+require "shellwords"
+require "yaml"
+
+ROOT = File.expand_path("..", __dir__)
+
+class WorkbenchError < StandardError; end
+
+def yaml_file(path)
+  value = YAML.load_file(path)
+  raise WorkbenchError, "#{path}: expected a YAML mapping" unless value.is_a?(Hash)
+  value
+rescue Psych::SyntaxError => e
+  raise WorkbenchError, "#{path}: #{e.message.lines.first.strip}"
+end
+
+def source_registry
+  config = yaml_file(File.join(ROOT, "sources.yaml"))
+  sources = config["sources"]
+  raise WorkbenchError, "sources.yaml: expected a 'sources' mapping" unless sources.is_a?(Hash)
+  sources
+end
+
+def profile_registry
+  profiles = {}
+
+  Dir[File.join(ROOT, "profiles", "*.yaml")].sort.each do |path|
+    profile = yaml_file(path)
+    name = profile["name"]
+    raise WorkbenchError, "#{path}: expected a non-empty 'name'" unless name.is_a?(String) && !name.empty?
+    raise WorkbenchError, "duplicate profile name: #{name}" if profiles.key?(name)
+    profiles[name] = profile.merge("_path" => path)
+  end
+
+  raise WorkbenchError, "no profiles found" if profiles.empty?
+  profiles
+end
+
+def skill_names(source_path)
+  names = {}
+
+  Dir[File.join(source_path, "skills", "*", "SKILL.md")].sort.each do |path|
+    content = File.read(path)
+    match = content.match(/\A---\s*\n(.*?)\n---\s*\n/m)
+    raise WorkbenchError, "#{path}: missing YAML frontmatter" unless match
+
+    metadata = YAML.safe_load(match[1])
+    name = metadata.is_a?(Hash) ? metadata["name"] : nil
+    raise WorkbenchError, "#{path}: expected a frontmatter name" unless name.is_a?(String) && !name.empty?
+    raise WorkbenchError, "#{source_path}: duplicate skill name '#{name}'" if names.key?(name)
+    names[name] = path
+  rescue Psych::SyntaxError => e
+    raise WorkbenchError, "#{path}: invalid YAML frontmatter: #{e.message.lines.first.strip}"
+  end
+
+  names
+end
+
+def git_root(path)
+  output, status = Open3.capture2e("git", "-C", path, "rev-parse", "--show-toplevel")
+  raise WorkbenchError, "#{path}: not an independent Git repository" unless status.success?
+  File.realpath(output.strip)
+end
+
+def ignored_by_root?(relative_path)
+  _output, status = Open3.capture2e(
+    "git", "-C", ROOT, "check-ignore", "-q", "--", relative_path
+  )
+  status.success?
+end
+
+def validate_profile(profile, sources, available_skills)
+  path = profile.fetch("_path")
+  expected_name = File.basename(path, ".yaml")
+  raise WorkbenchError, "#{path}: name must match filename '#{expected_name}'" unless profile["name"] == expected_name
+
+  agents = profile["agents"]
+  raise WorkbenchError, "#{path}: expected a non-empty 'agents' list" unless agents.is_a?(Array) && !agents.empty?
+
+  selections = profile["skills"]
+  raise WorkbenchError, "#{path}: expected a non-empty 'skills' list" unless selections.is_a?(Array) && !selections.empty?
+
+  selections.each do |selection|
+    source = selection.is_a?(Hash) ? selection["source"] : nil
+    included = selection.is_a?(Hash) ? selection["include"] : nil
+    raise WorkbenchError, "#{path}: unknown source '#{source}'" unless sources.key?(source)
+    raise WorkbenchError, "#{path}: source '#{source}' needs a non-empty include list" unless included.is_a?(Array) && !included.empty?
+
+    included.each do |name|
+      next if available_skills.fetch(source).key?(name)
+      raise WorkbenchError, "#{path}: source '#{source}' does not expose skill '#{name}'"
+    end
+
+    if selection["complete"]
+      missing = available_skills.fetch(source).keys - included
+      unless missing.empty?
+        raise WorkbenchError, "#{path}: complete source '#{source}' is missing: #{missing.sort.join(', ')}"
+      end
+    end
+  end
+end
+
+def doctor
+  sources = source_registry
+  available_skills = {}
+
+  sources.each do |name, source|
+    relative_path = source.is_a?(Hash) ? source["path"] : nil
+    raise WorkbenchError, "source '#{name}': expected a non-empty path" unless relative_path.is_a?(String) && !relative_path.empty?
+
+    path = File.expand_path(relative_path, ROOT)
+    raise WorkbenchError, "source '#{name}': path does not exist: #{relative_path}" unless Dir.exist?(path)
+    raise WorkbenchError, "source '#{name}': path escapes the workbench root" unless path.start_with?(ROOT + File::SEPARATOR)
+    raise WorkbenchError, "source '#{name}': must be ignored by the root repository" unless ignored_by_root?(relative_path)
+    raise WorkbenchError, "source '#{name}': Git root is not #{relative_path}" unless git_root(path) == File.realpath(path)
+
+    available_skills[name] = skill_names(path)
+    raise WorkbenchError, "source '#{name}': no skills found" if available_skills[name].empty?
+  end
+
+  profiles = profile_registry
+  profiles.each_value do |profile|
+    validate_profile(profile, sources, available_skills)
+  end
+
+  puts "doctor: #{sources.length} sources and #{profiles.length} profiles are valid"
+end
+
+def list_profiles
+  puts "Profiles"
+  profile_registry.each do |name, profile|
+    puts "#{name} (#{profile.fetch('agents').join(', ')})"
+    profile.fetch("skills").each do |selection|
+      puts "  #{selection.fetch('source')}: #{selection.fetch('include').join(', ')}"
+    end
+  end
+
+  puts "\nAvailable skills"
+  source_registry.each do |name, source|
+    path = File.expand_path(source.fetch("path"), ROOT)
+    puts "#{name}"
+    skill_names(path).keys.sort.each { |skill| puts "  #{skill}" }
+  end
+end
+
+def project_path(argument)
+  raise WorkbenchError, "PROJECT is required" if argument.nil? || argument.empty?
+  path = File.expand_path(argument)
+  raise WorkbenchError, "project directory does not exist: #{argument}" unless Dir.exist?(path)
+  raise WorkbenchError, "project must be an independent Git repository: #{argument}" unless git_root(path) == File.realpath(path)
+  path
+end
+
+def project_actions(argument)
+  project = project_path(argument)
+  selection_path = File.join(project, ".agent", "profile.yaml")
+  raise WorkbenchError, "project profile does not exist: #{selection_path}" unless File.file?(selection_path)
+
+  selected = yaml_file(selection_path)["profiles"]
+  raise WorkbenchError, "#{selection_path}: expected a non-empty 'profiles' list" unless selected.is_a?(Array) && !selected.empty?
+
+  profiles = profile_registry
+  sources = source_registry
+  actions = {}
+
+  selected.each do |profile_name|
+    profile = profiles[profile_name]
+    raise WorkbenchError, "#{selection_path}: unknown profile '#{profile_name}'" unless profile
+
+    profile.fetch("skills").each do |selection|
+      source_name = selection.fetch("source")
+      action = actions[source_name] ||= { "agents" => [], "skills" => [] }
+      action["agents"] |= profile.fetch("agents")
+      action["skills"] |= selection.fetch("include")
+    end
+  end
+
+  commands = actions.map do |source_name, action|
+    source_path = File.expand_path(sources.fetch(source_name).fetch("path"), ROOT)
+    command = ["npx", "--yes", "skills", "add", source_path]
+    action.fetch("skills").each { |skill| command.concat(["--skill", skill]) }
+    action.fetch("agents").each { |agent| command.concat(["--agent", agent]) }
+    command.concat(["--copy", "--yes"])
+  end
+
+  [project, commands]
+end
+
+def skills_plan(argument)
+  project, commands = project_actions(argument)
+  puts "cd #{Shellwords.escape(project)}"
+  commands.each { |command| puts Shellwords.join(command) }
+end
+
+def skills_apply(argument)
+  project, commands = project_actions(argument)
+
+  commands.each do |command|
+    puts "+ #{Shellwords.join(command)}"
+    success = Dir.chdir(project) { system(*command) }
+    raise WorkbenchError, "skill installer failed" unless success
+  end
+end
+
+def usage
+  puts <<~TEXT
+    Usage:
+      work doctor
+      work profiles
+      work skills plan PROJECT
+      work skills apply PROJECT
+
+    'skills plan' is read-only. 'skills apply' invokes npx and writes to PROJECT.
+  TEXT
+end
+
+begin
+  case ARGV
+  when ["doctor"]
+    doctor
+  when ["profiles"]
+    list_profiles
+  when ["help"], ["--help"], ["-h"], []
+    usage
+  else
+    if ARGV[0, 2] == ["skills", "plan"] && ARGV.length == 3
+      skills_plan(ARGV[2])
+    elsif ARGV[0, 2] == ["skills", "apply"] && ARGV.length == 3
+      skills_apply(ARGV[2])
+    else
+      usage
+      raise WorkbenchError, "unknown or incomplete command"
+    end
+  end
+rescue WorkbenchError, Errno::ENOENT => e
+  warn "error: #{e.message}"
+  exit 1
+end

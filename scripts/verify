@@ -1,0 +1,30 @@
+#!/bin/sh
+
+set -eu
+
+./bin/work doctor
+profiles_output="$(./bin/work profiles)"
+./bin/work help >/dev/null
+
+case "$profiles_output" in
+  *"  idea-brief"*) ;;
+  *)
+    echo "verify: profiles omitted an unselected available skill" >&2
+    exit 1
+    ;;
+esac
+
+case "$profiles_output" in
+  *"dev (codex, claude-code)"*"planning (codex, claude-code)"*"sdd-tasks"*) ;;
+  *)
+    echo "verify: predefined profile catalog is incomplete" >&2
+    exit 1
+    ;;
+esac
+
+if ./bin/work skills plan "" >/dev/null 2>&1; then
+  echo "verify: missing PROJECT unexpectedly succeeded" >&2
+  exit 1
+fi
+
+echo "verify: CLI happy path and missing-PROJECT failure path passed"

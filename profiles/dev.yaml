@@ -1,0 +1,10 @@
+name: dev
+agents:
+  - codex
+  - claude-code
+skills:
+  - source: personal-skills
+    include:
+      - repo-foundation
+      - senior-code-review
+      - testing-discipline
