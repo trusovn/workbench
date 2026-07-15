@@ -35,4 +35,6 @@ ruby -Itest test/skill_package_test.rb
 
 ruby -Itest test/catalog_test.rb
 
-echo "verify: CLI happy path, missing-PROJECT failure path, source registry, skill packages, and catalog passed"
+ruby -Itest test/profile_groups_test.rb
+
+echo "verify: CLI happy path, missing-PROJECT failure path, source registry, skill packages, catalog, and profile groups passed"

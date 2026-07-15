@@ -3,6 +3,7 @@
 require "digest"
 require "json"
 require_relative "skill_package"
+require_relative "profile_groups"
 
 module Workbench
   CatalogDiagnostic = Struct.new(
@@ -33,7 +34,7 @@ module Workbench
     :diagnostics,
     keyword_init: true,
   )
-  CatalogResult = Struct.new(:skills, :bundles, :diagnostics, :revision, keyword_init: true)
+  CatalogResult = Struct.new(:skills, :bundles, :groups, :diagnostics, :revision, keyword_init: true)
 
   def self.build_catalog(root:, registry_path:)
     registry_scan = scan_source_registry(root, registry_path: registry_path)
@@ -105,14 +106,23 @@ module Workbench
     skills.sort_by! { |skill| [skill.source, skill.name, skill.source_directory] }
     bundles.sort_by! { |bundle| [bundle.source, bundle.name] }
     add_collision_diagnostics(skills, bundles, diagnostics)
+    groups = build_profile_groups(
+      root: root,
+      profiles_path: File.join(root, "profiles"),
+      registry: registry,
+      skills: skills,
+      bundles: bundles,
+    )
+    diagnostics.concat(groups.flat_map(&:diagnostics))
     diagnostics.sort_by! do |diagnostic|
       [diagnostic.source.to_s, diagnostic.item.to_s, diagnostic.code, diagnostic.path.to_s, diagnostic.message]
     end
 
-    revision = catalog_revision(root, skills, bundles, diagnostics)
+    revision = catalog_revision(root, skills, bundles, groups, diagnostics)
     CatalogResult.new(
       skills: skills,
       bundles: bundles,
+      groups: groups,
       diagnostics: diagnostics,
       revision: revision,
     )
@@ -128,8 +138,9 @@ module Workbench
     CatalogResult.new(
       skills: [],
       bundles: [],
+      groups: [],
       diagnostics: diagnostics,
-      revision: catalog_revision(root, [], [], diagnostics),
+      revision: catalog_revision(root, [], [], [], diagnostics),
     )
   end
 
@@ -173,7 +184,7 @@ module Workbench
   end
   private_class_method :add_collision_diagnostics
 
-  def self.catalog_revision(root, skills, bundles, diagnostics)
+  def self.catalog_revision(root, skills, bundles, groups, diagnostics)
     payload = {
       "skills" => skills.map do |skill|
         {
@@ -192,6 +203,16 @@ module Workbench
           "materializer" => bundle.materializer,
           "enabled" => bundle.enabled,
           "diagnostics" => bundle.diagnostics.map { |diagnostic| revision_diagnostic(root, diagnostic) },
+        }
+      end,
+      "groups" => groups.map do |group|
+        {
+          "name" => group.name,
+          "items" => group.items.map { |item| { "source" => item.source, "name" => item.name } },
+          "bundle" => group.bundle && { "source" => group.bundle.source, "name" => group.bundle.name },
+          "nested_names" => group.nested_names,
+          "enabled" => group.enabled,
+          "diagnostics" => group.diagnostics.map { |diagnostic| revision_diagnostic(root, diagnostic) },
         }
       end,
       "diagnostics" => diagnostics.map { |diagnostic| revision_diagnostic(root, diagnostic) },
