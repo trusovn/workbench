@@ -51,4 +51,6 @@ ruby -Itest test/project_snapshot_test.rb
 
 ruby -Itest test/ordinary_planner_test.rb
 
-echo "verify: CLI happy path, missing-PROJECT failure path, source registry, skill packages, catalog, profile groups, desired state, project discovery, path containment, tree manifests, applied locks, project snapshots, and ordinary planning passed"
+ruby -Itest test/preview_model_test.rb
+
+echo "verify: CLI happy path, missing-PROJECT failure path, source registry, skill packages, catalog, profile groups, desired state, project discovery, path containment, tree manifests, applied locks, project snapshots, ordinary planning, and preview modeling passed"

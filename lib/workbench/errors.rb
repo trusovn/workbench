@@ -23,4 +23,27 @@ module Workbench
 
   # Raised when applied ownership state is malformed or cannot be accessed safely.
   class AppliedLockError < Error; end
+
+  # Raised when Preview expectations no longer match freshly observed inputs.
+  class PreviewStaleError < Error
+    attr_reader :input, :expected_revision, :actual_revision
+
+    def initialize(input:, expected_revision:, actual_revision:)
+      @input = input
+      @expected_revision = expected_revision
+      @actual_revision = actual_revision
+      super("stale #{input} revision: expected #{expected_revision.inspect}, got #{actual_revision.inspect}")
+    end
+  end
+
+  # Raised when current project inputs cannot safely produce a Preview.
+  class PreviewInputError < Error
+    attr_reader :diagnostics
+
+    def initialize(diagnostics)
+      @diagnostics = diagnostics.freeze
+      details = diagnostics.map { |item| "#{item.code} (#{item.path})" }.join(", ")
+      super("preview inputs are invalid: #{details}")
+    end
+  end
 end

@@ -48,17 +48,18 @@ module Workbench
   class ProjectSnapshotBuilder
     BUNDLE_COMPONENTS = %w[install.sh skills agents].freeze
 
-    def initialize(project_root:, catalog:)
+    def initialize(project_root:, catalog:, additional_desired_state: nil)
       @catalog = catalog
       @paths = PathContainment.new(project_root: project_root)
+      @additional_desired_state = additional_desired_state
       @diagnostics = []
     end
 
     def build
       desired_state = read_desired_state
       lock_state = read_lock_state
-      sources = snapshot_sources(desired_state)
-      destinations = snapshot_destinations(desired_state, lock_state)
+      sources = snapshot_sources(desired_state, @additional_desired_state)
+      destinations = snapshot_destinations(desired_state, @additional_desired_state, lock_state)
       diagnostics = @diagnostics.sort_by do |diagnostic|
         [diagnostic.code, diagnostic.path.to_s, diagnostic.message]
       end.freeze
@@ -130,11 +131,12 @@ module Workbench
       ).freeze
     end
 
-    def snapshot_sources(desired_state)
-      return [] unless desired_state
-
-      items = desired_state.skills.map { |item| ["skill", item] } +
-        desired_state.bundles.map { |item| ["bundle", item] }
+    def snapshot_sources(*desired_states)
+      items = desired_states.compact.flat_map do |desired_state|
+        desired_state.skills.map { |item| ["skill", item] } +
+          desired_state.bundles.map { |item| ["bundle", item] }
+      end
+      items.uniq! { |kind, item| [kind, item.source, item.name] }
       items.map do |kind, item|
         snapshot_source(kind, item)
       end.sort_by { |source| [source.kind, source.source, source.name] }
@@ -215,11 +217,11 @@ module Workbench
       )
     end
 
-    def snapshot_destinations(desired_state, lock_state)
+    def snapshot_destinations(desired_state, additional_desired_state, lock_state)
       relative_paths = []
-      if desired_state
-        relative_paths.concat(desired_state.skills.map { |item| ".agents/skills/#{item.name}" })
-        relative_paths.concat(desired_state.bundles.map { |item| ".agents/skills/#{item.name}" })
+      [desired_state, additional_desired_state].compact.each do |state|
+        relative_paths.concat(state.skills.map { |item| ".agents/skills/#{item.name}" })
+        relative_paths.concat(state.bundles.map { |item| ".agents/skills/#{item.name}" })
       end
       relative_paths.concat(lock_state.entries.flat_map(&:owned_paths)) if lock_state
 
@@ -330,7 +332,11 @@ module Workbench
     end
   end
 
-  def self.build_project_snapshot(project_root:, catalog:)
-    ProjectSnapshotBuilder.new(project_root: project_root, catalog: catalog).build
+  def self.build_project_snapshot(project_root:, catalog:, additional_desired_state: nil)
+    ProjectSnapshotBuilder.new(
+      project_root: project_root,
+      catalog: catalog,
+      additional_desired_state: additional_desired_state,
+    ).build
   end
 end
