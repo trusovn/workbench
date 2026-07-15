@@ -20,4 +20,7 @@ module Workbench
 
   # Raised when a filesystem tree cannot be represented safely and deterministically.
   class TreeManifestError < Error; end
+
+  # Raised when applied ownership state is malformed or cannot be accessed safely.
+  class AppliedLockError < Error; end
 end
