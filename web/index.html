@@ -73,15 +73,56 @@
         <div id="catalog-sources" class="source-list"></div>
       </section>
 
-      <section class="panel future-actions" aria-labelledby="actions-heading">
+      <section class="panel preview-actions" aria-labelledby="actions-heading">
         <div>
-          <p class="section-label">Later tasks</p>
+          <p class="section-label">Review changes</p>
           <h2 id="actions-heading">Preview and Apply</h2>
-          <p class="muted">Selections stay in this browser draft. Preview and Apply are not available yet.</p>
+          <p class="muted">Preview validates this complete browser draft without writing to the project.</p>
         </div>
         <div class="button-row">
-          <button id="preview-button" type="button" disabled>Preview unavailable</button>
-          <button id="apply-button" type="button" disabled>Apply unavailable</button>
+          <button id="preview-button" type="button" disabled>Preview changes</button>
+          <button id="apply-button" type="button" disabled>Apply preview</button>
+        </div>
+      </section>
+
+      <section id="preview-panel" class="panel preview-panel" aria-labelledby="preview-heading">
+        <div class="section-heading">
+          <div>
+            <p class="section-label">Validated plan</p>
+            <h2 id="preview-heading">Preview</h2>
+          </div>
+          <span id="preview-state" class="badge">Not previewed</span>
+        </div>
+        <p id="preview-summary" class="muted">Choose a project and preview its browser draft.</p>
+        <div id="preview-errors"></div>
+        <div id="preview-results" hidden>
+          <section class="yaml-preview" aria-labelledby="yaml-heading">
+            <h3 id="yaml-heading">Canonical project YAML</h3>
+            <div class="yaml-grid">
+              <div>
+                <h4>Before</h4>
+                <pre id="yaml-before" tabindex="0"></pre>
+              </div>
+              <div>
+                <h4>After</h4>
+                <pre id="yaml-after" tabindex="0"></pre>
+              </div>
+            </div>
+          </section>
+          <section class="action-preview" aria-labelledby="filesystem-actions-heading">
+            <div class="section-heading">
+              <h3 id="filesystem-actions-heading">Ordered filesystem actions</h3>
+              <span id="action-count" class="count">0</span>
+            </div>
+            <ol id="preview-actions" class="preview-action-list"></ol>
+          </section>
+          <section class="warning-preview" aria-labelledby="preview-warnings-heading">
+            <div class="section-heading">
+              <h3 id="preview-warnings-heading">Warnings</h3>
+              <span id="warning-count" class="count">0</span>
+            </div>
+            <div id="preview-warnings"></div>
+          </section>
         </div>
       </section>
     </main>

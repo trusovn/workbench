@@ -5,6 +5,9 @@ const state = {
   projects: [],
   project: null,
   draft: { skills: [], bundles: [] },
+  preview: null,
+  previewGeneration: 0,
+  previewPending: false,
   projectRequest: 0,
   collapsedGroups: new Set(),
 };
@@ -22,6 +25,18 @@ const elements = {
   search: document.querySelector("#catalog-search"),
   catalogSummary: document.querySelector("#catalog-summary"),
   catalogSources: document.querySelector("#catalog-sources"),
+  previewButton: document.querySelector("#preview-button"),
+  applyButton: document.querySelector("#apply-button"),
+  previewState: document.querySelector("#preview-state"),
+  previewSummary: document.querySelector("#preview-summary"),
+  previewErrors: document.querySelector("#preview-errors"),
+  previewResults: document.querySelector("#preview-results"),
+  yamlBefore: document.querySelector("#yaml-before"),
+  yamlAfter: document.querySelector("#yaml-after"),
+  actionCount: document.querySelector("#action-count"),
+  previewActions: document.querySelector("#preview-actions"),
+  warningCount: document.querySelector("#warning-count"),
+  previewWarnings: document.querySelector("#preview-warnings"),
 };
 
 function node(tag, className, text) {
@@ -47,6 +62,27 @@ async function getJson(path) {
   if (!response.ok) {
     const serverMessage = payload && payload.error && payload.error.message;
     throw new Error(serverMessage || `Request failed with status ${response.status}`);
+  }
+  return payload;
+}
+
+async function postJson(path, body) {
+  const response = await fetch(path, {
+    method: "POST",
+    headers: { Accept: "application/json", "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  let payload;
+  try {
+    payload = await response.json();
+  } catch (_error) {
+    payload = null;
+  }
+  if (!response.ok) {
+    const error = new Error(payload && payload.error && payload.error.message ||
+      `Request failed with status ${response.status}`);
+    error.details = payload && payload.error;
+    throw error;
   }
   return payload;
 }
@@ -87,6 +123,7 @@ function populateProjects(selectedId) {
 
 async function loadProject(projectId, announce = true) {
   const requestId = ++state.projectRequest;
+  invalidatePreview("Project changed. Preview the current draft before applying.");
   if (!projectId) {
     state.project = null;
     state.draft = copyDraft(null);
@@ -117,6 +154,7 @@ async function loadProject(projectId, announce = true) {
 
 async function refresh() {
   const selectedId = state.project && state.project.id;
+  invalidatePreview("Catalog refresh started. Preview again after refresh completes.");
   elements.refreshButton.disabled = true;
   setStatus("Refreshing projects and canonical catalog…");
   try {
@@ -259,6 +297,7 @@ function isSelected(kind, item) {
 }
 
 function setSelected(kind, item, selected) {
+  invalidatePreview("Draft changed. Preview again before applying.");
   const property = kind === "skill" ? "skills" : "bundles";
   const key = identityKey(item);
   const remaining = state.draft[property].filter((selection) => identityKey(selection) !== key);
@@ -285,7 +324,156 @@ function renderSelections(focusKey = null) {
   renderProject();
   renderProfiles();
   renderCatalog();
+  renderPreviewControls();
   restoreFocus(focusKey);
+}
+
+function renderPreviewControls() {
+  elements.previewButton.disabled = !state.project || !state.catalog || state.previewPending;
+  elements.previewButton.textContent = state.previewPending ? "Previewing…" : "Preview changes";
+  elements.applyButton.disabled = !state.preview;
+}
+
+function invalidatePreview(message) {
+  state.previewGeneration += 1;
+  state.preview = null;
+  state.previewPending = false;
+  elements.previewState.textContent = "Not current";
+  elements.previewState.className = "badge stale";
+  elements.previewSummary.textContent = message;
+  elements.previewErrors.replaceChildren();
+  elements.previewResults.hidden = true;
+  renderPreviewControls();
+}
+
+function isInstalled(item) {
+  if (!state.project) return false;
+  return state.project.installed.some((installed) =>
+    installed.kind === item.kind && identityKey(installed) === identityKey(item));
+}
+
+function renderPreviewError(error) {
+  elements.previewErrors.replaceChildren();
+  const details = error.details || {};
+  const wrapper = node("div", "preview-error");
+  wrapper.setAttribute("role", "alert");
+  wrapper.append(node("strong", null, details.code ? `Preview failed: ${details.code}` : "Preview failed"));
+  wrapper.append(node("p", null, error.message));
+  if (details.input) {
+    wrapper.append(node("p", "diagnostic-meta", `Changed input: ${details.input}. Refresh and preview again.`));
+  }
+  const diagnostics = Array.isArray(details.diagnostics) ? details.diagnostics : [];
+  if (diagnostics.length > 0) {
+    const list = node("ul", "diagnostic-list compact");
+    diagnostics.forEach((diagnostic) => {
+      const item = node("li", "diagnostic");
+      item.dataset.severity = diagnostic.severity || "error";
+      item.append(node("strong", null, diagnostic.code));
+      item.append(node("p", null, diagnostic.message));
+      if (diagnostic.path) item.append(node("p", "diagnostic-meta", diagnostic.path));
+      list.append(item);
+    });
+    wrapper.append(list);
+  }
+  elements.previewErrors.append(wrapper);
+}
+
+function renderPreviewAction(action, index) {
+  const item = node("li", "preview-action");
+  item.dataset.action = action.action;
+  const heading = node("div", "preview-action-heading");
+  const title = node("span", "preview-action-title");
+  title.append(node("strong", null, `${index + 1}. ${action.name}`));
+  title.append(node("span", "selection-meta", `${action.source} · ${action.kind}`));
+  heading.append(title);
+  heading.append(node("span", `badge action-${action.action}`, action.action));
+  heading.append(node("span", isInstalled(action) ? "badge installed" : "badge", isInstalled(action) ? "Installed" : "Not installed"));
+  item.append(heading);
+
+  const details = node("dl", "action-details");
+  [
+    ["Destination", action.destination],
+    ["Reason", action.reason],
+    ["Lock change", action.lock_change],
+    ["Source digest", action.source_digest],
+    ["Destination digest", action.destination_digest],
+  ].forEach(([label, value]) => {
+    details.append(node("dt", null, label));
+    details.append(node("dd", null, value === null ? "None" : value));
+  });
+  item.append(details);
+  return item;
+}
+
+function renderPreview(preview) {
+  elements.previewErrors.replaceChildren();
+  elements.previewResults.hidden = false;
+  elements.previewState.textContent = "Current";
+  elements.previewState.className = "badge current";
+  elements.previewSummary.textContent =
+    `Preview is current for ${state.project.id}. Apply is available until the project, draft, or catalog changes.`;
+  elements.yamlBefore.textContent = preview.yaml_diff.before_yaml;
+  elements.yamlAfter.textContent = preview.yaml_diff.after_yaml;
+
+  elements.actionCount.textContent = String(preview.actions.length);
+  elements.previewActions.replaceChildren();
+  preview.actions.forEach((action, index) => elements.previewActions.append(renderPreviewAction(action, index)));
+  if (preview.actions.length === 0) {
+    elements.previewActions.append(node("li", "empty-state", "No filesystem actions are required."));
+  }
+
+  elements.warningCount.textContent = String(preview.warnings.length);
+  elements.previewWarnings.replaceChildren();
+  if (preview.warnings.length === 0) {
+    elements.previewWarnings.append(node("p", "empty-state", "No preview warnings."));
+  } else {
+    const list = node("ul", "warning-list");
+    preview.warnings.forEach((warning) => {
+      const item = node("li", "preview-warning");
+      item.append(node("strong", null, warning.code));
+      item.append(node("p", null, warning.message));
+      item.append(node("p", "diagnostic-meta", [warning.source, warning.name].filter(Boolean).join(" · ")));
+      list.append(item);
+    });
+    elements.previewWarnings.append(list);
+  }
+}
+
+async function previewDraft() {
+  if (!state.project || !state.catalog || state.previewPending) return;
+  invalidatePreview("Validating the complete browser draft…");
+  const generation = state.previewGeneration;
+  state.previewPending = true;
+  renderPreviewControls();
+  setStatus(`Previewing changes for ${state.project.id}…`);
+  const projectId = state.project.id;
+  const request = {
+    draft: { version: 1, ...copyDraft(state.draft) },
+    catalog_revision: state.catalog.revision,
+    project_revision: state.project.revision,
+  };
+
+  try {
+    const preview = await postJson(`/api/v1/projects/${encodeURIComponent(projectId)}/preview`, request);
+    if (generation !== state.previewGeneration) return;
+    state.preview = preview;
+    renderPreview(preview);
+    setStatus(`Preview ready for ${projectId}. No project files were written.`, "success");
+  } catch (error) {
+    if (generation !== state.previewGeneration) return;
+    state.preview = null;
+    elements.previewState.textContent = "Invalid";
+    elements.previewState.className = "badge invalid";
+    elements.previewSummary.textContent = "Preview could not produce an applicable plan.";
+    elements.previewResults.hidden = true;
+    renderPreviewError(error);
+    setStatus(`Preview failed for ${projectId}: ${error.message}`, "error");
+  } finally {
+    if (generation === state.previewGeneration) {
+      state.previewPending = false;
+      renderPreviewControls();
+    }
+  }
 }
 
 function selectionCheckbox(item, context, labelText, informational = false) {
@@ -455,5 +643,6 @@ function renderCatalog() {
 elements.refreshButton.addEventListener("click", refresh);
 elements.projectSelect.addEventListener("change", (event) => loadProject(event.target.value));
 elements.search.addEventListener("input", renderCatalog);
+elements.previewButton.addEventListener("click", previewDraft);
 
 refresh();

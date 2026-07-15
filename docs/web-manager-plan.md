@@ -665,6 +665,13 @@ mutation belongs in verification.
   saved selections. Native labeled controls support keyboard and pointer use,
   rerenders preserve initiating focus, and the client remains GET-only with
   Preview and Apply disabled.
+- Task 30 posts the complete browser draft with current catalog and project
+  revisions, retains the opaque plan ID only in browser memory, and renders the
+  API's canonical before/after YAML, exact ordered filesystem actions,
+  lock-backed installed state, warnings, and actionable validation failures.
+  Project loads, draft edits, and catalog refreshes immediately invalidate the
+  displayed plan (including in-flight responses), so Apply is enabled only for
+  the still-current Preview. Task 30 does not call Apply or add polling.
 - Invalid or manually edited lockfiles block Apply rather than authorize
   uncertain removals.
 - WEBrick is available in the planning environment but remains an explicit

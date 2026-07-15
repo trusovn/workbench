@@ -20,6 +20,8 @@ class ServerStaticAssetsTest < Minitest::Test
       assert_includes index[:body], 'id="refresh-button"'
       assert_includes index[:body], 'id="status"'
       assert_includes index[:body], "aria-live="
+      assert_includes index[:body], 'id="preview-results"'
+      assert_includes index[:body], 'id="preview-actions"'
       assert_match(/id="preview-button"[^>]*disabled/, index[:body])
       assert_match(/id="apply-button"[^>]*disabled/, index[:body])
 
@@ -33,9 +35,13 @@ class ServerStaticAssetsTest < Minitest::Test
       assert_equal "text/javascript; charset=utf-8", javascript[:headers]["content-type"]
       assert_includes javascript[:body], '"/api/v1/catalog"'
       assert_includes javascript[:body], '"/api/v1/projects"'
+      assert_includes javascript[:body], '/preview`'
+      assert_includes javascript[:body], 'method: "POST"'
+      assert_includes javascript[:body], "catalog_revision: state.catalog.revision"
+      assert_includes javascript[:body], "project_revision: state.project.revision"
       assert_includes javascript[:body], ".textContent"
       refute_includes javascript[:body], ".innerHTML"
-      refute_includes javascript[:body], 'method: "POST"'
+      refute_includes javascript[:body], '/apply'
     end
   end
 
