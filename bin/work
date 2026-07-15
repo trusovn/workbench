@@ -199,13 +199,18 @@ def project_actions(argument)
 end
 
 def skills_plan(argument)
-  project, commands = project_actions(argument)
+  project, commands = build_apply_commands(argument)
   puts "cd #{Shellwords.escape(project)}"
   commands.each { |command| puts Shellwords.join(command) }
 end
 
-def skills_apply(argument)
+def build_apply_commands(argument)
   project, commands = project_actions(argument)
+  [project, commands]
+end
+
+def skills_apply(argument)
+  project, commands = build_apply_commands(argument)
 
   commands.each do |command|
     puts "+ #{Shellwords.join(command)}"
