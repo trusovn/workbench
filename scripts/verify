@@ -47,4 +47,6 @@ ruby -Itest test/tree_manifest_test.rb
 
 ruby -Itest test/applied_lock_test.rb
 
-echo "verify: CLI happy path, missing-PROJECT failure path, source registry, skill packages, catalog, profile groups, desired state, project discovery, path containment, tree manifests, and applied locks passed"
+ruby -Itest test/project_snapshot_test.rb
+
+echo "verify: CLI happy path, missing-PROJECT failure path, source registry, skill packages, catalog, profile groups, desired state, project discovery, path containment, tree manifests, applied locks, and project snapshots passed"
