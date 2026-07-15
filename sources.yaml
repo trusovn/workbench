@@ -5,6 +5,7 @@ sources:
   sdd:
     path: skill-sources/sdd
     kind: skill-collection
+    materializer: sdd-installer
   openrouter-reviewer:
     path: repos/openrouter-reviewer
     kind: tool-repository

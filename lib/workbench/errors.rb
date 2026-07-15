@@ -1,0 +1,14 @@
+# frozen_string_literal: true
+
+module Workbench
+  # Base error for workbench operations.
+  class Error < StandardError; end
+
+  # Raised when safe_load or safe_load_file encounters a syntax error,
+  # an unsafe node type, or any other YAML safety violation.
+  class YamlError < Error; end
+
+  # Raised when source registry validation fails (missing fields,
+  # unknown keys, unknown kinds/materializers, escaping paths, etc.).
+  class RegistryError < Error; end
+end

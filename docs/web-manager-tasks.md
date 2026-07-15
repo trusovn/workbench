@@ -76,3 +76,7 @@ Apply; 19–21 add the SDD exception; 22–27 expose the secure JSON server; 28�
 build the client; and 32–33 close documentation and acceptance. The sequence is
 complete only when Task 33 maps every acceptance criterion and risk-table row in
 the implementation plan to passing evidence.
+
+## Notes
+- Task 01: Added `--root <path>` flag so the CLI can be pointed at temporary fixture directories for testing.
+- Task 03: Created `lib/workbench/source_registry.rb` (safe YAML loader + registry parser), `lib/workbench/errors.rb` (error classes), and `test/source_registry_test.rb` (24 tests). Updated `sources.yaml` to add `materializer: sdd-installer` to the SDD source. Updated `scripts/verify` to run source registry tests.

@@ -29,4 +29,6 @@ fi
 
 ruby -Itest test/doctor_profiles_test.rb
 
-echo "verify: CLI happy path and missing-PROJECT failure path passed"
+ruby -Itest -Ilib test/source_registry_test.rb
+
+echo "verify: CLI happy path, missing-PROJECT failure path, and source registry passed"
