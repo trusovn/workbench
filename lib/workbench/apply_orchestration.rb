@@ -8,6 +8,7 @@ require_relative "ordinary_planner"
 require_relative "ordinary_remove"
 require_relative "preview_model"
 require_relative "project_snapshot"
+require_relative "sdd_adapter"
 require_relative "tree_manifest"
 
 module Workbench
@@ -16,7 +17,7 @@ module Workbench
 
   class ApplyOrchestration
     def initialize(project_root:, catalog:, preview:, desired_store: nil, lock_store: nil,
-      installer: nil, remover: nil)
+      installer: nil, remover: nil, process_runner: nil)
       @project_root = project_root
       @catalog = catalog
       @preview = preview
@@ -24,6 +25,10 @@ module Workbench
       @lock_store = lock_store || AppliedLock::Store.new(project_root: project_root)
       @installer = installer || OrdinaryInstall.new(project_root: project_root)
       @remover = remover || OrdinaryRemove.new(project_root: project_root)
+      @sdd_materialization = SddMaterialization.new(
+        project_root: project_root,
+        runner: process_runner,
+      )
     end
 
     def apply
@@ -32,11 +37,12 @@ module Workbench
 
       completed = []
       ordered_actions(actions).each do |action|
-        failure = perform_action(action)
+        materialization = perform_action(action)
+        failure = materialization if materialization.is_a?(ApplyFailure)
         return result(completed, failure, desired_state) if failure
 
         begin
-          lock_state = checkpoint(lock_state, action)
+          lock_state = checkpoint(lock_state, action, materialization)
         rescue StandardError => error
           return result(completed, failure_for(action, "checkpoint", error), desired_state)
         end
@@ -50,10 +56,6 @@ module Workbench
 
     def revalidate
       reject_stale("catalog", @preview.catalog_revision, @catalog.revision)
-      unless @preview.desired_state.bundles.empty?
-        raise ApplyInputError, "bundle Apply is not supported yet"
-      end
-
       desired_state = Workbench.parse_desired_state(
         Workbench.serialize_desired_state(@preview.desired_state),
         catalog: @catalog,
@@ -67,12 +69,21 @@ module Workbench
       reject_stale("project", @preview.project_revision, snapshot.revision)
       raise PreviewInputError, snapshot.diagnostics if snapshot.apply_blocked
 
-      actions = Workbench.plan_ordinary_skills(
+      ordinary_actions = Workbench.plan_ordinary_skills(
         desired_state: desired_state,
         sources: snapshot.sources,
         destinations: snapshot.destinations,
         lock_state: snapshot.lock_state,
       )
+      sdd_actions = Workbench.plan_sdd_bundle(
+        desired_state: desired_state,
+        catalog_bundles: @catalog.bundles,
+        sources: snapshot.sources,
+        destinations: snapshot.destinations,
+        lock_state: snapshot.lock_state,
+        project_root: @project_root,
+      )
+      actions = ordinary_actions + sdd_actions
       [desired_state, actions, snapshot.lock_state]
     rescue NoMethodError => error
       raise ApplyInputError, "invalid Preview result: #{error.message}"
@@ -94,6 +105,8 @@ module Workbench
     end
 
     def perform_action(action)
+      return perform_sdd_action(action) if action.is_a?(SddAction)
+
       case action.action
       when "add", "update"
         @installer.install(action)
@@ -104,9 +117,16 @@ module Workbench
       else
         raise ApplyInputError, "unknown ordinary action #{action.action.inspect}"
       end
-      nil
     rescue StandardError => error
       failure_for(action, "materialize", error)
+    end
+
+    def perform_sdd_action(action)
+      if action.action == "unchanged"
+        @sdd_materialization.verify_unchanged(action)
+      else
+        @sdd_materialization.materialize(action)
+      end
     end
 
     def verify_unchanged(action)
@@ -124,19 +144,20 @@ module Workbench
       raise OrdinaryInstallError, "unchanged verification failed for #{action.name}: #{error.message}"
     end
 
-    def checkpoint(lock_state, action)
+    def checkpoint(lock_state, action, materialization)
       entries = lock_state.entries.dup
-      identity = lock_identity(action.lock_entry)
-      if action.lock_change == "remove"
+      lock_change, lock_entry = checkpoint_change(action, materialization)
+      identity = lock_identity(lock_entry)
+      if lock_change == "remove"
         entries.reject! { |entry| lock_identity(entry) == identity }
-      elsif action.lock_change == "upsert"
-        owned_paths = action.lock_entry.owned_paths
+      elsif lock_change == "upsert"
+        owned_paths = lock_entry.owned_paths
         entries.reject! do |entry|
           lock_identity(entry) == identity || !(entry.owned_paths & owned_paths).empty?
         end
-        entries << action.lock_entry
-      elsif action.lock_change != "none"
-        raise AppliedLockError, "unknown lock change #{action.lock_change.inspect}"
+        entries << lock_entry
+      elsif lock_change != "none"
+        raise AppliedLockError, "unknown lock change #{lock_change.inspect}"
       end
 
       state = AppliedLock::State.new(
@@ -148,6 +169,13 @@ module Workbench
       normalized = AppliedLock.parse(AppliedLock.serialize(state))
       @lock_store.write(normalized)
       normalized
+    end
+
+    def checkpoint_change(action, materialization)
+      return [action.lock_change, action.lock_entry] unless action.is_a?(SddAction)
+      return ["remove", action.lock_entry] if action.action == "remove"
+
+      ["upsert", materialization.lock_entry]
     end
 
     def lock_identity(entry)
