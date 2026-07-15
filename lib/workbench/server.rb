@@ -3,10 +3,58 @@ module Workbench
   require "json"
   require "securerandom"
   require_relative "catalog"
+  require_relative "preview_model"
   require_relative "project_discovery"
   require_relative "project_snapshot"
 
   class ServerError < StandardError; end
+
+  class PlanExpiredError < ServerError
+    attr_reader :http_status, :code
+
+    def initialize
+      @http_status = 410
+      @code = "plan_expired"
+      super("Preview plan has expired")
+    end
+  end
+
+  class PlanStore
+    DEFAULT_TTL_SECONDS = 5 * 60
+    Record = Struct.new(:session_id, :project_id, :preview, :expires_at, keyword_init: true)
+
+    def initialize(ttl_seconds: DEFAULT_TTL_SECONDS, clock: nil, id_generator: nil)
+      @ttl_seconds = ttl_seconds
+      @clock = clock || -> { Process.clock_gettime(Process::CLOCK_MONOTONIC) }
+      @id_generator = id_generator || -> { SecureRandom.urlsafe_base64(32) }
+      @records = {}
+      @mutex = Mutex.new
+    end
+
+    def put(session_id:, project_id:, preview:)
+      @mutex.synchronize do
+        plan_id = @id_generator.call while !plan_id || @records.key?(plan_id)
+        @records[plan_id] = Record.new(
+          session_id: session_id,
+          project_id: project_id,
+          preview: preview,
+          expires_at: @clock.call + @ttl_seconds,
+        ).freeze
+        plan_id
+      end
+    end
+
+    def fetch(plan_id:, session_id:, project_id:)
+      @mutex.synchronize do
+        record = @records[plan_id]
+        return nil unless record
+        return nil unless record.session_id == session_id && record.project_id == project_id
+        raise PlanExpiredError if @clock.call >= record.expires_at
+
+        record.preview
+      end
+    end
+  end
 
   WEBRICK_AVAILABLE = begin
     require "webrick"
@@ -51,6 +99,7 @@ module Workbench
       @startup_token = SecureRandom.urlsafe_base64(32)
       @session_token = SecureRandom.urlsafe_base64(32)
       @auth_mutex = Mutex.new
+      @plan_store = PlanStore.new
     end
 
     def start
@@ -101,7 +150,9 @@ module Workbench
           next unless request_body
         end
 
-        if request.request_method == "GET" && serve_read_api(request, response)
+        if request.request_method == "POST" && serve_mutation_api(request, response, request_body)
+          next
+        elsif request.request_method == "GET" && serve_read_api(request, response)
           next
         elsif request.path == "/health"
           response["Content-Type"] = "text/plain; charset=utf-8"
@@ -225,6 +276,123 @@ module Workbench
         policy_error(response, 404, "project_not_found", "Project not found")
       end
       true
+    end
+
+    def serve_mutation_api(request, response, request_body)
+      match = %r{\A/api/v1/projects/([^/]+)/preview\z}.match(request.path)
+      unless match
+        raw_path = request.unparsed_uri.to_s.split("?", 2).first
+        return false unless raw_path.start_with?("/api/v1/projects/")
+
+        policy_error(response, 404, "project_not_found", "Project not found")
+        return true
+      end
+
+      project = fresh_projects.find { |candidate| candidate.id == match[1] }
+      unless project
+        policy_error(response, 404, "project_not_found", "Project not found")
+        return true
+      end
+
+      input = parse_preview_request(request_body)
+      catalog = fresh_catalog
+      preview = Workbench.preview_project(
+        project_root: project.path,
+        catalog: catalog,
+        draft: input.fetch("draft"),
+        expected_catalog_revision: input.fetch("catalog_revision"),
+        expected_project_revision: input.fetch("project_revision"),
+      )
+      plan_id = @plan_store.put(
+        session_id: @session_token,
+        project_id: project.id,
+        preview: preview,
+      )
+      render_json(response, preview_payload(preview, plan_id))
+      true
+    rescue JSON::ParserError, DesiredStateError => error
+      policy_error(response, 422, "invalid_preview", error.message)
+      true
+    rescue PreviewInputError => error
+      render_error(
+        response,
+        422,
+        "invalid_preview",
+        error.message,
+        "diagnostics" => error.diagnostics.map { |diagnostic| snapshot_diagnostic_payload(diagnostic) },
+      )
+      true
+    rescue PreviewStaleError => error
+      render_error(
+        response,
+        409,
+        "stale_preview",
+        error.message,
+        "input" => error.input,
+        "expected_revision" => error.expected_revision,
+        "actual_revision" => error.actual_revision,
+      )
+      true
+    end
+
+    def parse_preview_request(request_body)
+      input = JSON.parse(request_body)
+      unless input.is_a?(Hash) && input.keys.sort == %w[catalog_revision draft project_revision] &&
+          input["draft"].is_a?(Hash) &&
+          nonempty_string?(input["catalog_revision"]) && nonempty_string?(input["project_revision"])
+        raise JSON::ParserError, "Preview request must contain draft, catalog_revision, and project_revision"
+      end
+
+      input
+    end
+
+    def nonempty_string?(value)
+      value.is_a?(String) && !value.empty?
+    end
+
+    def preview_payload(preview, plan_id)
+      {
+        "plan_id" => plan_id,
+        "yaml_diff" => {
+          "before_yaml" => preview.yaml_diff.before_yaml,
+          "after_yaml" => preview.yaml_diff.after_yaml,
+        },
+        "actions" => preview.actions.map { |action| preview_action_payload(action) },
+        "warnings" => preview.warnings.map { |warning| preview_warning_payload(warning) },
+        "catalog_revision" => preview.catalog_revision,
+        "project_revision" => preview.project_revision,
+      }
+    end
+
+    def preview_action_payload(action)
+      {
+        "kind" => action.respond_to?(:materializer) ? "bundle" : "skill",
+        "action" => action.action,
+        "source" => action.source,
+        "name" => action.name,
+        "destination" => action.destination,
+        "source_digest" => action.source_digest,
+        "destination_digest" => action.destination_digest,
+        "reason" => action.reason,
+        "lock_change" => preview_lock_change(action),
+      }
+    end
+
+    def preview_lock_change(action)
+      return action.lock_change if action.respond_to?(:lock_change)
+      return "remove" if action.action == "remove"
+      return "none" if action.action == "unchanged"
+
+      "upsert"
+    end
+
+    def preview_warning_payload(warning)
+      {
+        "code" => warning.code,
+        "message" => warning.message,
+        "source" => warning.source,
+        "name" => warning.name,
+      }
     end
 
     def fresh_catalog
@@ -357,9 +525,13 @@ module Workbench
     end
 
     def policy_error(response, status, code, message)
+      render_error(response, status, code, message)
+    end
+
+    def render_error(response, status, code, message, details = {})
       response.status = status
       response["Content-Type"] = "application/json; charset=utf-8"
-      response.body = JSON.generate("error" => { "code" => code, "message" => message })
+      response.body = JSON.generate("error" => { "code" => code, "message" => message }.merge(details))
     end
 
     def authenticated?(request)

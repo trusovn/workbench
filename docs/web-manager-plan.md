@@ -633,6 +633,13 @@ mutation belongs in verification.
   retain saved missing selections and lock-backed installed identities, surface
   blocking input diagnostics, and return `project_not_found` for unknown,
   traversal, or freshly absent project IDs without writing project state.
+- Task 26 exposes guarded `POST /api/v1/projects/:id/preview` for complete,
+  revision-checked drafts, maps invalid and stale inputs to stable `422` and
+  `409` responses, and returns the canonical YAML diff, safe action summaries,
+  warnings, refreshed revisions, and a 256-bit opaque plan ID without writing
+  project state. Preview results live only in a five-minute, process-local store
+  bound to the authenticated session and project; its tested lookup contract
+  rejects cross-boundary access and reports expiration as `410 plan_expired`.
 - Invalid or manually edited lockfiles block Apply rather than authorize
   uncertain removals.
 - WEBrick is available in the planning environment but remains an explicit
