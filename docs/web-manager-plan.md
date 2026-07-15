@@ -627,6 +627,12 @@ mutation belongs in verification.
   shared 1 MiB JSON mutation guard for exact Origin enforcement. Static assets
   are limited to fixed HTML, CSS, and JavaScript allowlist entries and request
   policy failures use stable structured JSON errors.
+- Task 25 exposes authenticated `GET /api/v1/catalog`, `/api/v1/projects`, and
+  `/api/v1/projects/:id` reads through fresh catalog scans, direct contained
+  project discovery, and project snapshots. Responses use deterministic JSON,
+  retain saved missing selections and lock-backed installed identities, surface
+  blocking input diagnostics, and return `project_not_found` for unknown,
+  traversal, or freshly absent project IDs without writing project state.
 - Invalid or manually edited lockfiles block Apply rather than authorize
   uncertain removals.
 - WEBrick is available in the planning environment but remains an explicit

@@ -2,6 +2,9 @@ module Workbench
   require "digest"
   require "json"
   require "securerandom"
+  require_relative "catalog"
+  require_relative "project_discovery"
+  require_relative "project_snapshot"
 
   class ServerError < StandardError; end
 
@@ -36,13 +39,14 @@ module Workbench
 
     attr_reader :bind_address, :port
 
-    def initialize(port: DEFAULT_PORT, static_root: nil)
+    def initialize(port: DEFAULT_PORT, static_root: nil, root: nil)
       unless WEBRICK_AVAILABLE
         raise ServerError, "WEBrick is required; install it with: gem install webrick"
       end
 
       @bind_address = DEFAULT_BIND_ADDRESS
       @port = port
+      @root = root || File.expand_path("../..", __dir__)
       @static_root = static_root || File.expand_path("../../web", __dir__)
       @startup_token = SecureRandom.urlsafe_base64(32)
       @session_token = SecureRandom.urlsafe_base64(32)
@@ -97,7 +101,9 @@ module Workbench
           next unless request_body
         end
 
-        if request.path == "/health"
+        if request.request_method == "GET" && serve_read_api(request, response)
+          next
+        elsif request.path == "/health"
           response["Content-Type"] = "text/plain; charset=utf-8"
           response.status = 200
           response.body = "ok\n"
@@ -193,6 +199,161 @@ module Workbench
       response["Content-Type"] = content_type
       response.body = File.binread(path)
       true
+    end
+
+    def serve_read_api(request, response)
+      case request.path
+      when "/api/v1/catalog"
+        render_json(response, catalog_payload(fresh_catalog))
+      when "/api/v1/projects"
+        projects = fresh_projects.map { |project| { "id" => project.id } }
+        render_json(response, "projects" => projects)
+      when %r{\A/api/v1/projects/([^/]+)\z}
+        project = fresh_projects.find { |candidate| candidate.id == Regexp.last_match(1) }
+        unless project
+          policy_error(response, 404, "project_not_found", "Project not found")
+          return true
+        end
+
+        catalog = fresh_catalog
+        snapshot = Workbench.build_project_snapshot(project_root: project.path, catalog: catalog)
+        render_json(response, project_payload(project, snapshot))
+      else
+        raw_path = request.unparsed_uri.to_s.split("?", 2).first
+        return false unless raw_path.start_with?("/api/v1/projects/")
+
+        policy_error(response, 404, "project_not_found", "Project not found")
+      end
+      true
+    end
+
+    def fresh_catalog
+      Workbench.build_catalog(root: @root, registry_path: File.join(@root, "sources.yaml"))
+    end
+
+    def fresh_projects
+      ProjectDiscovery.new(root: @root).projects
+    end
+
+    def catalog_payload(catalog)
+      {
+        "sources" => catalog_sources(catalog),
+        "skills" => catalog.skills.map { |skill| skill_payload(skill) },
+        "bundles" => catalog.bundles.map { |bundle| bundle_payload(bundle) },
+        "groups" => catalog.groups.map { |group| group_payload(group) },
+        "diagnostics" => catalog.diagnostics.map { |diagnostic| catalog_diagnostic_payload(diagnostic) },
+        "revision" => catalog.revision,
+      }
+    end
+
+    def catalog_sources(catalog)
+      entries = catalog.skills + catalog.bundles
+      (entries.map(&:source) + catalog.diagnostics.map(&:source).compact).uniq.sort
+    end
+
+    def skill_payload(skill)
+      {
+        "source" => skill.source,
+        "name" => skill.name,
+        "description" => skill.description,
+        "enabled" => skill.enabled,
+        "diagnostics" => skill.diagnostics.map { |diagnostic| catalog_diagnostic_payload(diagnostic) },
+      }
+    end
+
+    def bundle_payload(bundle)
+      {
+        "source" => bundle.source,
+        "name" => bundle.name,
+        "enabled" => bundle.enabled,
+        "diagnostics" => bundle.diagnostics.map { |diagnostic| catalog_diagnostic_payload(diagnostic) },
+      }
+    end
+
+    def group_payload(group)
+      {
+        "name" => group.name,
+        "items" => group.items.map { |item| identity_payload(item) },
+        "bundle" => group.bundle && identity_payload(group.bundle),
+        "nested_names" => group.nested_names,
+        "enabled" => group.enabled,
+        "diagnostics" => group.diagnostics.map { |diagnostic| catalog_diagnostic_payload(diagnostic) },
+      }
+    end
+
+    def catalog_diagnostic_payload(diagnostic)
+      {
+        "code" => diagnostic.code,
+        "message" => diagnostic.message,
+        "path" => relative_diagnostic_path(diagnostic.path),
+        "severity" => diagnostic.severity,
+        "source" => diagnostic.source,
+        "item" => diagnostic.item,
+      }
+    end
+
+    def project_payload(project, snapshot)
+      {
+        "id" => project.id,
+        "selections" => selections_payload(snapshot.desired_state),
+        "installed" => installed_payload(snapshot.lock_state),
+        "diagnostics" => snapshot.diagnostics.map { |diagnostic| snapshot_diagnostic_payload(diagnostic) },
+        "apply_blocked" => snapshot.apply_blocked,
+        "catalog_revision" => snapshot.catalog_revision,
+        "revision" => snapshot.revision,
+      }
+    end
+
+    def selections_payload(desired_state)
+      return nil unless desired_state
+
+      {
+        "skills" => desired_state.skills.map { |item| selection_payload(item) },
+        "bundles" => desired_state.bundles.map { |item| selection_payload(item) },
+      }
+    end
+
+    def selection_payload(item)
+      identity_payload(item).merge("missing" => item.missing)
+    end
+
+    def installed_payload(lock_state)
+      return [] unless lock_state
+
+      lock_state.entries.map do |entry|
+        { "kind" => entry.kind, "source" => entry.source, "name" => entry.name }
+      end
+    end
+
+    def identity_payload(item)
+      { "source" => item.source, "name" => item.name }
+    end
+
+    def snapshot_diagnostic_payload(diagnostic)
+      {
+        "code" => diagnostic.code,
+        "message" => diagnostic.message,
+        "path" => diagnostic.path,
+        "severity" => diagnostic.severity,
+        "blocks_apply" => diagnostic.blocks_apply,
+      }
+    end
+
+    def relative_diagnostic_path(path)
+      return nil unless path
+
+      root = File.expand_path(@root)
+      expanded = File.expand_path(path)
+      return "." if expanded == root
+      return expanded.delete_prefix(root + File::SEPARATOR) if expanded.start_with?(root + File::SEPARATOR)
+
+      expanded
+    end
+
+    def render_json(response, payload)
+      response.status = 200
+      response["Content-Type"] = "application/json; charset=utf-8"
+      response.body = JSON.generate(payload)
     end
 
     def policy_error(response, status, code, message)
