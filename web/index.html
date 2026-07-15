@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Workbench Manager</title>
+    <link rel="stylesheet" href="/app.css">
+    <script src="/app.js" defer></script>
+  </head>
+  <body>
+    <header class="site-header">
+      <div>
+        <p class="eyebrow">Local AI Workbench</p>
+        <h1>Project skill manager</h1>
+        <p class="lede">Browse canonical skills and review a project’s saved selection.</p>
+      </div>
+      <div class="refresh-panel">
+        <button id="refresh-button" type="button">Refresh</button>
+        <p>Last refresh: <time id="last-refresh">Not yet refreshed</time></p>
+      </div>
+    </header>
+
+    <main>
+      <p id="status" class="status" role="status" aria-live="polite" aria-atomic="true"></p>
+
+      <section class="panel project-panel" aria-labelledby="project-heading">
+        <div>
+          <p class="section-label">Project</p>
+          <h2 id="project-heading">Choose a consuming project</h2>
+        </div>
+        <label for="project-select">Project</label>
+        <select id="project-select" disabled>
+          <option>Loading projects…</option>
+        </select>
+        <p id="draft-summary" class="muted">No browser draft loaded.</p>
+      </section>
+
+      <section class="panel" aria-labelledby="diagnostics-heading">
+        <div class="section-heading">
+          <div>
+            <p class="section-label">Health</p>
+            <h2 id="diagnostics-heading">Diagnostics</h2>
+          </div>
+          <span id="diagnostic-count" class="count">0</span>
+        </div>
+        <div id="diagnostics" class="empty-state">Diagnostics load with the catalog.</div>
+      </section>
+
+      <section class="catalog" aria-labelledby="catalog-heading">
+        <div class="catalog-header">
+          <div>
+            <p class="section-label">Canonical catalog</p>
+            <h2 id="catalog-heading">All skills by source</h2>
+          </div>
+          <label class="search-field" for="catalog-search">
+            <span>Search skills and sources</span>
+            <input id="catalog-search" type="search" autocomplete="off" placeholder="Search by name, source, or description">
+          </label>
+        </div>
+        <p id="catalog-summary" class="muted">Catalog not loaded.</p>
+        <div id="catalog-sources" class="source-list"></div>
+      </section>
+
+      <section class="panel future-actions" aria-labelledby="actions-heading">
+        <div>
+          <p class="section-label">Later tasks</p>
+          <h2 id="actions-heading">Preview and Apply</h2>
+          <p class="muted">Selection editing, Preview, and Apply are not available in this shell.</p>
+        </div>
+        <div class="button-row">
+          <button id="preview-button" type="button" disabled>Preview unavailable</button>
+          <button id="apply-button" type="button" disabled>Apply unavailable</button>
+        </div>
+      </section>
+    </main>
+  </body>
+</html>

@@ -648,6 +648,14 @@ mutation belongs in verification.
   `423 project_locked`, and returns honest completed actions plus the first
   failure while retaining the materializers' immediate pre-mutation path and
   digest checks.
+- Task 28 adds the replaceable plain HTML/CSS/JavaScript shell under `web/`,
+  using the fixed authenticated static-file allowlist established in Task 24.
+  The client performs GET-only `/api/v1` reads, refreshes projects and the
+  canonical catalog on demand, loads saved selections into browser-only draft
+  state, supports text search across the all-skills/source view, surfaces
+  catalog and project diagnostics, and renders dynamic strings through text
+  DOM APIs. Preview and Apply remain visibly disabled for Tasks 30 and 31;
+  profile and individual selection behavior remains deferred to Task 29.
 - Invalid or manually edited lockfiles block Apply rather than authorize
   uncertain removals.
 - WEBrick is available in the planning environment but remains an explicit
