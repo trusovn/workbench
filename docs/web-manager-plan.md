@@ -609,6 +609,11 @@ mutation belongs in verification.
   server-owned `install.sh codex --src <sdd-source> --prefix <project>` argv;
   removal adds only `--uninstall`, and the adapter rejects every identity other
   than `source: sdd, name: sdd`.
+- Task 21 executes SDD argv through the injected process runner, revalidates
+  source/project paths and digests before and after, verifies and records exact
+  owned outputs in one bundle lock entry (no wildcards), integrates
+  install/reinstall/uninstall with per-action checkpointing, and covers runner
+  failure without dishonest lock advancement.
 - Invalid or manually edited lockfiles block Apply rather than authorize
   uncertain removals.
 - WEBrick is available in the planning environment but remains an explicit
