@@ -1,0 +1,78 @@
+# Web Manager Small-Session Task Sequence
+
+This sequence decomposes [`web-manager-plan.md`](web-manager-plan.md) into
+sessions intended to finish well before context compaction. Launch exactly one
+task per agent session, in order. Do not combine adjacent tasks just because a
+session appears to have room left.
+
+## Session contract
+
+Every task session must:
+
+1. read root `AGENTS.md`, the implementation plan, this index, and the selected
+   task brief;
+2. inspect the worktree and preserve pre-existing or unrelated changes;
+3. run `make verify` before editing to establish the baseline;
+4. implement only the selected capability and its targeted tests;
+5. run the listed targeted checks, followed by `make verify`;
+6. report changed files, checks run, risks/blockers, and the next task number;
+7. avoid commits, pushes, dependency installation, Git operations against child
+   projects, and mutation of real consuming projects.
+
+Tests may mutate only disposable fixtures. A task may make a small prerequisite
+refactor, but it must not pull behavior from the next task forward.
+
+## Context-size guard
+
+Each brief is one production capability plus focused evidence. If completing it
+would require a second subsystem, a new architectural decision, broad fixture
+rewrites, or work explicitly assigned later, stop before that expansion and
+report the mismatch. Do not compact context to force a task through; propose a
+smaller follow-up brief instead.
+
+## Launch order
+
+| Task | Outcome |
+|---|---|
+| [01](web-manager-task-01-test-harness.md) | Minitest harness and `doctor`/`profiles` characterization |
+| [02](web-manager-task-02-legacy-skills-cli.md) | `skills plan/apply` characterization and safe extraction seam |
+| [03](web-manager-task-03-source-registry.md) | Safe source-registry parsing and materializer validation |
+| [04](web-manager-task-04-skill-packages.md) | Ordinary skill package discovery and validation |
+| [05](web-manager-task-05-catalog.md) | Complete diagnostic catalog, collision handling, and revisions |
+| [06](web-manager-task-06-profile-groups.md) | UI-only profile grouping and the SDD group contract |
+| [07](web-manager-task-07-desired-state.md) | Strict flat project selection parsing and serialization |
+| [08](web-manager-task-08-project-discovery.md) | Direct, non-Git project discovery |
+| [09](web-manager-task-09-path-containment.md) | Symlink-safe contained management paths |
+| [10](web-manager-task-10-tree-manifests.md) | Deterministic source/destination tree digests |
+| [11](web-manager-task-11-applied-lock.md) | Strict minimal applied-state lock |
+| [12](web-manager-task-12-revision-snapshot.md) | Stable project input snapshots and revisions |
+| [13](web-manager-task-13-ordinary-planner.md) | Ordinary-skill reconciliation action table |
+| [14](web-manager-task-14-preview-model.md) | Canonical YAML diff and transport-independent Preview result |
+| [15](web-manager-task-15-ordinary-install.md) | Staged ordinary add/update materialization |
+| [16](web-manager-task-16-ordinary-remove.md) | Exact locked-path removal and stale-lock cleanup |
+| [17](web-manager-task-17-apply-orchestration.md) | Desired-state save, action order, and checkpoints |
+| [18](web-manager-task-18-apply-recovery.md) | Partial-failure truthfulness and retry convergence |
+| [19](web-manager-task-19-sdd-contract.md) | Disposable proof of the checked-out SDD installer contract |
+| [20](web-manager-task-20-sdd-planning.md) | One-bundle planning and server-owned installer argv |
+| [21](web-manager-task-21-sdd-materialization.md) | SDD install/reinstall/uninstall with honest lock state |
+| [22](web-manager-task-22-server-command.md) | WEBrick prerequisite, manager command, and server skeleton |
+| [23](web-manager-task-23-server-auth.md) | Startup-token exchange and authenticated session |
+| [24](web-manager-task-24-http-hardening.md) | Host/origin/body/header enforcement and safe static serving |
+| [25](web-manager-task-25-read-api.md) | Catalog/projects/project versioned GET routes |
+| [26](web-manager-task-26-preview-api.md) | Preview route and short-lived opaque plan store |
+| [27](web-manager-task-27-apply-api.md) | Apply route, stale checks, and per-project serialization |
+| [28](web-manager-task-28-ui-shell.md) | Project/catalog/search UI shell |
+| [29](web-manager-task-29-ui-selection.md) | Accessible profile, skill, and SDD selection behavior |
+| [30](web-manager-task-30-ui-preview.md) | Canonical diff and exact action Preview UI |
+| [31](web-manager-task-31-ui-apply.md) | Synchronous Apply results, failure, refresh, and retry UI |
+| [32](web-manager-task-32-operator-docs.md) | Operator/placement docs and complete network-free test wiring |
+| [33](web-manager-task-33-acceptance.md) | Disposable browser acceptance and final criteria audit |
+
+## Coverage rule
+
+Tasks 01–02 protect the legacy CLI; 03–07 build catalog and selection; 08–12
+establish filesystem identity and state; 13–18 implement ordinary Preview and
+Apply; 19–21 add the SDD exception; 22–27 expose the secure JSON server; 28–31
+build the client; and 32–33 close documentation and acceptance. The sequence is
+complete only when Task 33 maps every acceptance criterion and risk-table row in
+the implementation plan to passing evidence.
