@@ -219,11 +219,19 @@ def skills_apply(argument)
   end
 end
 
+def manager
+  require_relative "../lib/workbench/server"
+  Workbench::Server.new.start
+rescue Workbench::ServerError => e
+  raise WorkbenchError, e.message
+end
+
 def usage
   puts <<~TEXT
     Usage:
       work doctor
       work profiles
+      work manager
       work skills plan PROJECT
       work skills apply PROJECT
 
@@ -237,6 +245,8 @@ begin
     doctor
   when ["profiles"]
     list_profiles
+  when ["manager"]
+    manager
   when ["help"], ["--help"], ["-h"], []
     usage
   else

@@ -614,6 +614,10 @@ mutation belongs in verification.
   owned outputs in one bundle lock entry (no wildcards), integrates
   install/reinstall/uninstall with per-action checkpointing, and covers runner
   failure without dishonest lock advancement.
+- Task 22 adds the `work manager` and `make manager` entry points with an
+  explicit WEBrick prerequisite, binds production to `127.0.0.1:7331`, exits
+  cleanly on Ctrl+C, reports occupied-port failures, and exposes only a health
+  response plus a not-found routing seam for later HTTP tasks.
 - Invalid or manually edited lockfiles block Apply rather than authorize
   uncertain removals.
 - WEBrick is available in the planning environment but remains an explicit
