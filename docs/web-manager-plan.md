@@ -599,6 +599,11 @@ mutation belongs in verification.
   confirm truthful per-action locks, saved desired YAML, repair Previews, retry
   convergence, immediate source/path/digest rechecks, and byte-for-byte
   preservation of unlocked unselected and adjacent content.
+- Task 19 compatibility tests directly invoke the checked-out SDD installer
+  without a shell or network and confirm install, clean reinstall, uninstall,
+  partial-failure cleanup, the exact `.agents/skills/sdd` tree, ten generated
+  `.codex/agents/sdd-*.toml` names, and digest coverage of `install.sh`,
+  `skills/`, and `agents/`.
 - Invalid or manually edited lockfiles block Apply rather than authorize
   uncertain removals.
 - WEBrick is available in the planning environment but remains an explicit
