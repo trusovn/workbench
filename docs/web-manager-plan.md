@@ -595,6 +595,10 @@ mutation belongs in verification.
   repair absence or partial state.
 - External source or destination edits can race Apply. Immediate preconditions
   and postconditions reduce the window but do not create transaction isolation.
+- Task 18 recovery tests inject copy, replacement, and checkpoint failures and
+  confirm truthful per-action locks, saved desired YAML, repair Previews, retry
+  convergence, immediate source/path/digest rechecks, and byte-for-byte
+  preservation of unlocked unselected and adjacent content.
 - Invalid or manually edited lockfiles block Apply rather than authorize
   uncertain removals.
 - WEBrick is available in the planning environment but remains an explicit
