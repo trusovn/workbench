@@ -622,6 +622,11 @@ mutation belongs in verification.
   once with a constant-time comparison for a distinct opaque
   `HttpOnly; SameSite=Strict` session cookie, redirects to a token-free URL,
   protects subsequent routes, and invalidates both credentials on restart.
+- Task 24 validates the literal `127.0.0.1:<port>` Host, applies no-referrer,
+  no-store, and restrictive CSP headers without permissive CORS, and adds a
+  shared 1 MiB JSON mutation guard for exact Origin enforcement. Static assets
+  are limited to fixed HTML, CSS, and JavaScript allowlist entries and request
+  policy failures use stable structured JSON errors.
 - Invalid or manually edited lockfiles block Apply rather than authorize
   uncertain removals.
 - WEBrick is available in the planning environment but remains an explicit
