@@ -1,8 +1,10 @@
 # frozen_string_literal: true
 
+require "tempfile"
 require "yaml"
 require_relative "catalog"
 require_relative "errors"
+require_relative "path_containment"
 require_relative "source_registry"
 
 module Workbench
@@ -82,6 +84,54 @@ module Workbench
       "skills" => serialized_items(state.skills),
       "bundles" => serialized_items(state.bundles),
     )
+  end
+
+  class DesiredStateStore
+    def initialize(project_root:)
+      @containment = PathContainment.new(project_root: project_root)
+    rescue Workbench::PathContainmentError => error
+      raise Workbench::DesiredStateError, error.message
+    end
+
+    def write(state)
+      content = Workbench.serialize_desired_state(state)
+      directory = prepare_agent_directory
+      temporary = Tempfile.new(["skills-", ".tmp"], directory)
+      begin
+        temporary.binmode
+        temporary.write(content)
+        temporary.flush
+        temporary.fsync
+        File.rename(temporary.path, desired_state_path)
+      ensure
+        temporary.close!
+      end
+
+      state
+    rescue Workbench::DesiredStateError
+      raise
+    rescue Workbench::PathContainmentError, SystemCallError => error
+      raise Workbench::DesiredStateError, "cannot write desired state: #{error.message}"
+    end
+
+    private
+
+    def prepare_agent_directory
+      directory = @containment.agent_directory
+      begin
+        stat = File.lstat(directory)
+        unless stat.directory? && !stat.symlink?
+          raise Workbench::DesiredStateError, "desired state directory is not a real directory: #{directory}"
+        end
+      rescue Errno::ENOENT
+        Dir.mkdir(directory)
+      end
+      @containment.agent_directory
+    end
+
+    def desired_state_path
+      @containment.desired_state_file
+    end
   end
 
   def self.parse_desired_items(value, section:, location:, catalog_items:, opposite_items:,

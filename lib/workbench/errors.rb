@@ -52,4 +52,7 @@ module Workbench
 
   # Raised when an ordinary skill's locked destination cannot be removed safely.
   class OrdinaryRemoveError < Error; end
+
+  # Raised when a validated Preview cannot be applied by the current materializers.
+  class ApplyInputError < Error; end
 end
