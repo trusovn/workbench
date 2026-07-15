@@ -11,4 +11,7 @@ module Workbench
   # Raised when source registry validation fails (missing fields,
   # unknown keys, unknown kinds/materializers, escaping paths, etc.).
   class RegistryError < Error; end
+
+  # Raised when a project's desired skill selection is invalid.
+  class DesiredStateError < Error; end
 end
