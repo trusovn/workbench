@@ -49,4 +49,7 @@ module Workbench
 
   # Raised when an ordinary skill cannot be staged and installed safely.
   class OrdinaryInstallError < Error; end
+
+  # Raised when an ordinary skill's locked destination cannot be removed safely.
+  class OrdinaryRemoveError < Error; end
 end
