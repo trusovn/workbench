@@ -14,4 +14,7 @@ module Workbench
 
   # Raised when a project's desired skill selection is invalid.
   class DesiredStateError < Error; end
+
+  # Raised when a project management path is unsafe or has an unexpected type.
+  class PathContainmentError < Error; end
 end
