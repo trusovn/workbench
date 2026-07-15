@@ -19,15 +19,15 @@ class ServerLifecycleTest < Minitest::Test
     assert_equal 7331, server.port
   end
 
-  def test_health_and_not_found_routing
+  def test_existing_routes_require_authentication
     with_server do |port|
       status, body = request(port, "/health")
-      assert_equal 200, status
-      assert_equal "ok\n", body
+      assert_equal 401, status
+      assert_equal "unauthorized\n", body
 
       status, body = request(port, "/not-yet-a-route")
-      assert_equal 404, status
-      assert_equal "not found\n", body
+      assert_equal 401, status
+      assert_equal "unauthorized\n", body
     end
   end
 

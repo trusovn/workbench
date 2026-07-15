@@ -618,6 +618,10 @@ mutation belongs in verification.
   explicit WEBrick prerequisite, binds production to `127.0.0.1:7331`, exits
   cleanly on Ctrl+C, reports occupied-port failures, and exposes only a health
   response plus a not-found routing seam for later HTTP tasks.
+- Task 23 generates one process-local startup-token URL, exchanges the token
+  once with a constant-time comparison for a distinct opaque
+  `HttpOnly; SameSite=Strict` session cookie, redirects to a token-free URL,
+  protects subsequent routes, and invalidates both credentials on restart.
 - Invalid or manually edited lockfiles block Apply rather than authorize
   uncertain removals.
 - WEBrick is available in the planning environment but remains an explicit

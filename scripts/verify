@@ -63,4 +63,6 @@ ruby -Itest test/apply_orchestration_test.rb
 
 ruby -Itest test/server_lifecycle_test.rb
 
-echo "verify: CLI happy path, missing-PROJECT failure path, source registry, skill packages, catalog, profile groups, desired state, project discovery, path containment, tree manifests, applied locks, project snapshots, ordinary planning, preview modeling, SDD planning, ordinary installation, ordinary removal, apply orchestration, and server lifecycle passed"
+ruby -Itest test/server_auth_test.rb
+
+echo "verify: CLI happy path, missing-PROJECT failure path, source registry, skill packages, catalog, profile groups, desired state, project discovery, path containment, tree manifests, applied locks, project snapshots, ordinary planning, preview modeling, SDD planning, ordinary installation, ordinary removal, apply orchestration, and server authentication/lifecycle passed"
