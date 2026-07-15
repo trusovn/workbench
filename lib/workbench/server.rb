@@ -2,6 +2,7 @@ module Workbench
   require "digest"
   require "json"
   require "securerandom"
+  require_relative "apply_orchestration"
   require_relative "catalog"
   require_relative "preview_model"
   require_relative "project_discovery"
@@ -49,10 +50,49 @@ module Workbench
         record = @records[plan_id]
         return nil unless record
         return nil unless record.session_id == session_id && record.project_id == project_id
+        if @clock.call >= record.expires_at
+          @records.delete(plan_id)
+          raise PlanExpiredError
+        end
+
+        record.preview
+      end
+    end
+
+    def consume(plan_id:, session_id:, project_id:)
+      @mutex.synchronize do
+        record = @records[plan_id]
+        return nil unless record
+        return nil unless record.session_id == session_id && record.project_id == project_id
+
+        @records.delete(plan_id)
         raise PlanExpiredError if @clock.call >= record.expires_at
 
         record.preview
       end
+    end
+  end
+
+  class ProjectMutationLocks
+    def initialize
+      @active = {}
+      @mutex = Mutex.new
+    end
+
+    def try_synchronize(project_id)
+      acquired = @mutex.synchronize do
+        next false if @active.key?(project_id)
+
+        @active[project_id] = true
+      end
+      return false unless acquired
+
+      begin
+        yield
+      ensure
+        @mutex.synchronize { @active.delete(project_id) }
+      end
+      true
     end
   end
 
@@ -100,6 +140,7 @@ module Workbench
       @session_token = SecureRandom.urlsafe_base64(32)
       @auth_mutex = Mutex.new
       @plan_store = PlanStore.new
+      @project_mutation_locks = ProjectMutationLocks.new
     end
 
     def start
@@ -279,7 +320,7 @@ module Workbench
     end
 
     def serve_mutation_api(request, response, request_body)
-      match = %r{\A/api/v1/projects/([^/]+)/preview\z}.match(request.path)
+      match = %r{\A/api/v1/projects/([^/]+)/(preview|apply)\z}.match(request.path)
       unless match
         raw_path = request.unparsed_uri.to_s.split("?", 2).first
         return false unless raw_path.start_with?("/api/v1/projects/")
@@ -294,6 +335,15 @@ module Workbench
         return true
       end
 
+      if match[2] == "apply"
+        serve_apply_api(project, response, request_body)
+      else
+        serve_preview_api(project, response, request_body)
+      end
+      true
+    end
+
+    def serve_preview_api(project, response, request_body)
       input = parse_preview_request(request_body)
       catalog = fresh_catalog
       preview = Workbench.preview_project(
@@ -309,10 +359,8 @@ module Workbench
         preview: preview,
       )
       render_json(response, preview_payload(preview, plan_id))
-      true
     rescue JSON::ParserError, DesiredStateError => error
       policy_error(response, 422, "invalid_preview", error.message)
-      true
     rescue PreviewInputError => error
       render_error(
         response,
@@ -321,7 +369,6 @@ module Workbench
         error.message,
         "diagnostics" => error.diagnostics.map { |diagnostic| snapshot_diagnostic_payload(diagnostic) },
       )
-      true
     rescue PreviewStaleError => error
       render_error(
         response,
@@ -332,7 +379,53 @@ module Workbench
         "expected_revision" => error.expected_revision,
         "actual_revision" => error.actual_revision,
       )
-      true
+    end
+
+    def serve_apply_api(project, response, request_body)
+      input = parse_apply_request(request_body)
+      acquired = @project_mutation_locks.try_synchronize(project.id) do
+        preview = @plan_store.consume(
+          plan_id: input.fetch("plan_id"),
+          session_id: @session_token,
+          project_id: project.id,
+        )
+        unless preview
+          policy_error(response, 404, "plan_not_found", "Preview plan not found")
+          next
+        end
+
+        result = Workbench.apply_preview(
+          project_root: project.path,
+          catalog: fresh_catalog,
+          preview: preview,
+        )
+        render_json(response, apply_payload(result))
+      end
+      policy_error(response, 423, "project_locked", "Apply is already active for this project") unless acquired
+    rescue JSON::ParserError => error
+      policy_error(response, 422, "invalid_apply", error.message)
+    rescue PlanExpiredError => error
+      policy_error(response, error.http_status, error.code, error.message)
+    rescue PreviewInputError => error
+      render_error(
+        response,
+        422,
+        "invalid_apply",
+        error.message,
+        "diagnostics" => error.diagnostics.map { |diagnostic| snapshot_diagnostic_payload(diagnostic) },
+      )
+    rescue ApplyInputError, DesiredStateError => error
+      policy_error(response, 422, "invalid_apply", error.message)
+    rescue PreviewStaleError => error
+      render_error(
+        response,
+        409,
+        "stale_plan",
+        error.message,
+        "input" => error.input,
+        "expected_revision" => error.expected_revision,
+        "actual_revision" => error.actual_revision,
+      )
     end
 
     def parse_preview_request(request_body)
@@ -341,6 +434,15 @@ module Workbench
           input["draft"].is_a?(Hash) &&
           nonempty_string?(input["catalog_revision"]) && nonempty_string?(input["project_revision"])
         raise JSON::ParserError, "Preview request must contain draft, catalog_revision, and project_revision"
+      end
+
+      input
+    end
+
+    def parse_apply_request(request_body)
+      input = JSON.parse(request_body)
+      unless input.is_a?(Hash) && input.keys == ["plan_id"] && nonempty_string?(input["plan_id"])
+        raise JSON::ParserError, "Apply request must contain only plan_id"
       end
 
       input
@@ -361,6 +463,23 @@ module Workbench
         "warnings" => preview.warnings.map { |warning| preview_warning_payload(warning) },
         "catalog_revision" => preview.catalog_revision,
         "project_revision" => preview.project_revision,
+      }
+    end
+
+    def apply_payload(result)
+      {
+        "status" => result.failure ? "failed" : "completed",
+        "completed_actions" => result.completed_actions.map { |action| preview_action_payload(action) },
+        "failure" => result.failure && apply_failure_payload(result.failure),
+      }
+    end
+
+    def apply_failure_payload(failure)
+      {
+        "action" => preview_action_payload(failure.action),
+        "stage" => failure.stage,
+        "error_class" => failure.error_class,
+        "message" => failure.message,
       }
     end
 

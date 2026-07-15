@@ -640,6 +640,14 @@ mutation belongs in verification.
   project state. Preview results live only in a five-minute, process-local store
   bound to the authenticated session and project; its tested lookup contract
   rejects cross-boundary access and reports expiration as `410 plan_expired`.
+- Task 27 exposes guarded synchronous `POST /api/v1/projects/:id/apply` with a
+  strict plan-ID-only body, one nonblocking mutation lock per project, and
+  single-use plan consumption after lock acquisition. Apply rebuilds the
+  catalog and all project inputs before writing, reports changed inputs as
+  `409 stale_plan`, expiry as `410 plan_expired`, active mutation as
+  `423 project_locked`, and returns honest completed actions plus the first
+  failure while retaining the materializers' immediate pre-mutation path and
+  digest checks.
 - Invalid or manually edited lockfiles block Apply rather than authorize
   uncertain removals.
 - WEBrick is available in the planning environment but remains an explicit
