@@ -10,6 +10,8 @@ module Workbench
   # Closed set of materializer IDs.  nil (or absent) means the default
   # ordinary-copy materializer; every other value must be listed here.
   MATERIALIZER_IDS = %w[sdd-installer].freeze
+  SourceRegistryDiagnostic = Struct.new(:code, :message, :path, :severity, :source, keyword_init: true)
+  SourceRegistryScan = Struct.new(:sources, :diagnostics, keyword_init: true)
 
   # ---------------------------------------------------------------------------
   # Safe YAML loader
@@ -73,6 +75,15 @@ module Workbench
   #
   # Raises Workbench::RegistryError for any validation failure.
   def self.parse_source_registry(root, registry_path:)
+    scan = scan_source_registry(root, registry_path: registry_path)
+    raise Workbench::RegistryError, scan.diagnostics.first.message unless scan.diagnostics.empty?
+
+    scan.sources
+  end
+
+  # Parse the registry while isolating invalid source entries. Schema-level
+  # failures still raise because no source list can be trusted in that case.
+  def self.scan_source_registry(root, registry_path:)
     begin
       content = safe_load_file(registry_path)
     rescue Workbench::YamlError => e
@@ -84,16 +95,28 @@ module Workbench
     raise Workbench::RegistryError, "#{registry_path}: expected a 'sources' mapping" unless sources.is_a?(Hash)
 
     parsed = {}
+    diagnostics = []
     root_real = File.realpath(root)
 
-    sources.each do |source_name, source_entry|
-      raise Workbench::RegistryError, "source '#{source_name}': expected a mapping" unless source_entry.is_a?(Hash)
+    sources.sort.each do |source_name, source_entry|
+      begin
+        unless source_entry.is_a?(Hash)
+          raise Workbench::RegistryError, "source '#{source_name}': expected a mapping"
+        end
 
-      entry = validate_source_entry(source_name, source_entry, root, root_real, registry_path)
-      parsed[source_name] = entry
+        parsed[source_name] = validate_source_entry(source_name, source_entry, root, root_real, registry_path)
+      rescue Workbench::RegistryError => e
+        diagnostics << SourceRegistryDiagnostic.new(
+          code: "invalid_source",
+          message: e.message,
+          path: registry_path,
+          severity: "error",
+          source: source_name,
+        )
+      end
     end
 
-    parsed
+    SourceRegistryScan.new(sources: parsed, diagnostics: diagnostics)
   end
 
   private
