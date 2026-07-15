@@ -8,6 +8,16 @@ ROOT = File.expand_path("..", __dir__)
 
 class WorkbenchError < StandardError; end
 
+# Allow an explicit root path for testing against temporary fixtures.
+# Usage: work --root /path/to/fixture doctor
+_root = ARGV.index("--root")
+if _root && _root + 1 < ARGV.length
+  Object.send(:remove_const, :ROOT) if defined?(ROOT)
+  ROOT = File.expand_path(ARGV[_root + 1])
+  ARGV.delete_at(_root + 1)
+  ARGV.delete_at(_root)
+end
+
 def yaml_file(path)
   value = YAML.load_file(path)
   raise WorkbenchError, "#{path}: expected a YAML mapping" unless value.is_a?(Hash)
