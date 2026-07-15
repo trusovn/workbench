@@ -59,7 +59,9 @@ button:disabled {
 
 button:focus-visible,
 input:focus-visible,
-select:focus-visible {
+select:focus-visible,
+summary:focus-visible,
+[tabindex="-1"]:focus-visible {
   outline: 3px solid #e2a936;
   outline-offset: 2px;
 }
@@ -183,6 +185,59 @@ main {
   margin-bottom: 0;
 }
 
+.draft-summary {
+  grid-column: 1 / -1;
+}
+
+.draft-summary > p:first-child {
+  margin-bottom: 0.75rem;
+}
+
+.summary-heading {
+  font-size: 1rem;
+}
+
+.selection-summary-list,
+.profile-item-list {
+  margin: 0.75rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.selection-summary-list {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.selection-summary-item {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 0.65rem;
+  padding: 0.65rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+}
+
+.selection-summary-name,
+.profile-title {
+  display: grid;
+  min-width: 0;
+  margin-right: auto;
+  overflow-wrap: anywhere;
+}
+
+.selection-meta {
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 500;
+}
+
+.small-button {
+  padding: 0.35rem 0.55rem;
+  font-size: 0.78rem;
+}
+
 .section-heading,
 .catalog-header,
 .source-heading,
@@ -213,6 +268,92 @@ main {
 .badge.selected {
   background: var(--accent-soft);
   color: var(--accent);
+}
+
+.badge.missing,
+.badge.unavailable-badge {
+  background: #fff0ed;
+  color: var(--danger);
+}
+
+.profile-list {
+  display: grid;
+  gap: 0.7rem;
+  margin-top: 1rem;
+}
+
+.profile-card {
+  border: 1px solid var(--line);
+  border-radius: 0.55rem;
+  background: #fbfbf7;
+}
+
+.profile-summary {
+  padding: 0.85rem 1rem;
+  cursor: pointer;
+}
+
+.profile-summary::marker {
+  color: var(--accent);
+}
+
+.profile-title {
+  display: inline-grid;
+  margin-left: 0.35rem;
+  vertical-align: middle;
+}
+
+.profile-body {
+  padding: 0 1rem 1rem 2rem;
+}
+
+.profile-description {
+  margin: 0.4rem 0 0;
+  font-size: 0.82rem;
+}
+
+.selection-control {
+  display: inline-flex;
+  min-width: 0;
+  align-items: start;
+  gap: 0.55rem;
+  cursor: pointer;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.selection-control input {
+  flex: 0 0 auto;
+  width: 1.1rem;
+  height: 1.1rem;
+  margin: 0.08rem 0 0;
+  accent-color: var(--accent);
+}
+
+.selection-control:has(input:disabled) {
+  color: var(--muted);
+  cursor: not-allowed;
+}
+
+.group-control {
+  font-size: 0.9rem;
+}
+
+.profile-item-list {
+  display: grid;
+  gap: 0.45rem;
+}
+
+.profile-item {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  padding: 0.35rem 0;
+}
+
+.inline-status {
+  margin: 0;
+  font-size: 0.72rem;
 }
 
 .empty-state {
@@ -309,6 +450,10 @@ main {
 .skill-description,
 .unavailable {
   overflow-wrap: anywhere;
+}
+
+.skill-heading h4 {
+  min-width: 0;
 }
 
 .skill-description,

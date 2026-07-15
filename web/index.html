@@ -12,7 +12,7 @@
       <div>
         <p class="eyebrow">Local AI Workbench</p>
         <h1>Project skill manager</h1>
-        <p class="lede">Browse canonical skills and review a project’s saved selection.</p>
+        <p class="lede">Choose canonical skills for a project’s browser-only draft.</p>
       </div>
       <div class="refresh-panel">
         <button id="refresh-button" type="button">Refresh</button>
@@ -32,7 +32,7 @@
         <select id="project-select" disabled>
           <option>Loading projects…</option>
         </select>
-        <p id="draft-summary" class="muted">No browser draft loaded.</p>
+        <div id="draft-summary" class="draft-summary muted">No browser draft loaded.</div>
       </section>
 
       <section class="panel" aria-labelledby="diagnostics-heading">
@@ -44,6 +44,18 @@
           <span id="diagnostic-count" class="count">0</span>
         </div>
         <div id="diagnostics" class="empty-state">Diagnostics load with the catalog.</div>
+      </section>
+
+      <section class="panel" aria-labelledby="profiles-heading">
+        <div class="section-heading">
+          <div>
+            <p class="section-label">Bulk selection</p>
+            <h2 id="profiles-heading">Profiles</h2>
+          </div>
+          <span id="profile-count" class="count">0</span>
+        </div>
+        <p class="muted">Profiles are shortcuts over the same global skill selection. Expand a profile to refine its skills.</p>
+        <div id="profile-groups" class="profile-list"></div>
       </section>
 
       <section class="catalog" aria-labelledby="catalog-heading">
@@ -65,7 +77,7 @@
         <div>
           <p class="section-label">Later tasks</p>
           <h2 id="actions-heading">Preview and Apply</h2>
-          <p class="muted">Selection editing, Preview, and Apply are not available in this shell.</p>
+          <p class="muted">Selections stay in this browser draft. Preview and Apply are not available yet.</p>
         </div>
         <div class="button-row">
           <button id="preview-button" type="button" disabled>Preview unavailable</button>

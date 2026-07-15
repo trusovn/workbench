@@ -6,6 +6,7 @@ const state = {
   project: null,
   draft: { skills: [], bundles: [] },
   projectRequest: 0,
+  collapsedGroups: new Set(),
 };
 
 const elements = {
@@ -14,6 +15,8 @@ const elements = {
   status: document.querySelector("#status"),
   projectSelect: document.querySelector("#project-select"),
   draftSummary: document.querySelector("#draft-summary"),
+  profileCount: document.querySelector("#profile-count"),
+  profileGroups: document.querySelector("#profile-groups"),
   diagnostics: document.querySelector("#diagnostics"),
   diagnosticCount: document.querySelector("#diagnostic-count"),
   search: document.querySelector("#catalog-search"),
@@ -52,6 +55,10 @@ function identityKey(item) {
   return `${item.source}\u0000${item.name}`;
 }
 
+function controlKey(context, item) {
+  return `${context}\u0001${identityKey(item)}`;
+}
+
 function copyDraft(selections) {
   return {
     skills: selections ? selections.skills.map((item) => ({ ...item })) : [],
@@ -83,8 +90,7 @@ async function loadProject(projectId, announce = true) {
   if (!projectId) {
     state.project = null;
     state.draft = copyDraft(null);
-    renderProject();
-    renderCatalog();
+    renderSelections();
     renderDiagnostics();
     return;
   }
@@ -95,16 +101,14 @@ async function loadProject(projectId, announce = true) {
     if (requestId !== state.projectRequest) return;
     state.project = project;
     state.draft = copyDraft(project.selections);
-    renderProject();
-    renderCatalog();
+    renderSelections();
     renderDiagnostics();
     if (announce) setStatus(`Loaded ${project.id}. Saved selections are in a browser-only draft.`, "success");
   } catch (error) {
     if (requestId !== state.projectRequest) return;
     state.project = null;
     state.draft = copyDraft(null);
-    renderProject();
-    renderCatalog();
+    renderSelections();
     renderDiagnostics();
     setStatus(`Could not load project ${projectId}: ${error.message}`, "error");
     if (!announce) throw error;
@@ -126,7 +130,7 @@ async function refresh() {
       ? selectedId
       : state.projects[0] && state.projects[0].id;
     populateProjects(nextId);
-    renderCatalog();
+    renderSelections();
     renderDiagnostics();
     await loadProject(nextId, false);
     const refreshedAt = new Date();
@@ -146,6 +150,7 @@ async function refresh() {
 }
 
 function renderProject() {
+  elements.draftSummary.replaceChildren();
   if (!state.project) {
     elements.draftSummary.textContent = "No browser draft loaded.";
     return;
@@ -153,9 +158,49 @@ function renderProject() {
   const skillCount = state.draft.skills.length;
   const bundleCount = state.draft.bundles.length;
   const blocked = state.project.apply_blocked ? " Project diagnostics currently block Apply." : "";
-  elements.draftSummary.textContent =
-    `Browser draft loaded from saved state: ${skillCount} skill${skillCount === 1 ? "" : "s"} and ` +
-    `${bundleCount} bundle${bundleCount === 1 ? "" : "s"}.${blocked}`;
+  elements.draftSummary.append(node("p", "muted",
+    `Browser-only draft: ${skillCount} skill${skillCount === 1 ? "" : "s"} and ` +
+    `${bundleCount} bundle${bundleCount === 1 ? "" : "s"}.${blocked}`));
+
+  const selections = [
+    ...state.draft.skills.map((item) => ({ ...item, kind: "skill" })),
+    ...state.draft.bundles.map((item) => ({ ...item, kind: "bundle" })),
+  ];
+  if (selections.length === 0) {
+    elements.draftSummary.append(node("p", "empty-state", "No items selected."));
+    return;
+  }
+
+  const catalogIndex = new Map(catalogItems().map((item) => [identityKey(item), item]));
+  const heading = node("h3", "summary-heading", "Selected items");
+  heading.tabIndex = -1;
+  heading.dataset.focusKey = "selection-summary";
+  elements.draftSummary.append(heading);
+  const list = node("ul", "selection-summary-list");
+  selections.forEach((selection) => {
+    const item = node("li", "selection-summary-item");
+    const catalogItem = catalogIndex.get(identityKey(selection));
+    const missing = selection.missing || !catalogItem;
+    const unavailable = catalogItem && !catalogItem.enabled;
+    const description = node("span", "selection-summary-name");
+    description.append(node("strong", null, selection.name));
+    description.append(node("span", "selection-meta", `${selection.source} · ${selection.kind}`));
+    item.append(description);
+    if (missing || unavailable) {
+      item.append(node("span", missing ? "badge missing" : "badge unavailable-badge", missing ? "Missing" : "Unavailable"));
+      const remove = node("button", "small-button", "Clear");
+      remove.type = "button";
+      remove.dataset.focusKey = `summary-clear\u0001${identityKey(selection)}`;
+      remove.setAttribute("aria-label", `Clear ${selection.name} from the browser draft`);
+      remove.addEventListener("click", () => {
+        setSelected(selection.kind, selection, false);
+        renderSelections("selection-summary");
+      });
+      item.append(remove);
+    }
+    list.append(item);
+  });
+  elements.draftSummary.append(list);
 }
 
 function allDiagnostics() {
@@ -205,19 +250,157 @@ function catalogItems() {
   ];
 }
 
+function selectedKeys(kind) {
+  return new Set(state.draft[kind === "skill" ? "skills" : "bundles"].map(identityKey));
+}
+
+function isSelected(kind, item) {
+  return selectedKeys(kind).has(identityKey(item));
+}
+
+function setSelected(kind, item, selected) {
+  const property = kind === "skill" ? "skills" : "bundles";
+  const key = identityKey(item);
+  const remaining = state.draft[property].filter((selection) => identityKey(selection) !== key);
+  state.draft[property] = selected ? [...remaining, { source: item.source, name: item.name }] : remaining;
+  state.draft[property].sort((left, right) => identityKey(left).localeCompare(identityKey(right)));
+}
+
+function setManySelected(items, selected) {
+  items.forEach((item) => setSelected(item.kind, item, selected));
+}
+
+function restoreFocus(focusKey) {
+  if (focusKey) {
+    const match = [...document.querySelectorAll("[data-focus-key]")]
+      .find((element) => element.dataset.focusKey === focusKey);
+    if (match) {
+      match.focus();
+      return;
+    }
+  }
+}
+
+function renderSelections(focusKey = null) {
+  renderProject();
+  renderProfiles();
+  renderCatalog();
+  restoreFocus(focusKey);
+}
+
+function selectionCheckbox(item, context, labelText, informational = false) {
+  const wrapper = node("label", informational ? "selection-control informational" : "selection-control");
+  const input = node("input");
+  input.type = "checkbox";
+  input.checked = isSelected(item.kind, item);
+  input.disabled = informational || !state.project || !item.enabled;
+  input.dataset.focusKey = controlKey(context, item);
+  input.addEventListener("change", () => {
+    setSelected(item.kind, item, input.checked);
+    renderSelections(input.dataset.focusKey);
+  });
+  wrapper.append(input, node("span", null, labelText));
+  return wrapper;
+}
+
+function groupItems(group) {
+  const catalogIndex = new Map(catalogItems().map((item) => [identityKey(item), item]));
+  const identities = group.bundle
+    ? [{ ...group.bundle, kind: "bundle" }]
+    : group.items.map((item) => ({ ...item, kind: "skill" }));
+  return identities.map((item) => catalogIndex.get(identityKey(item)) || { ...item, enabled: false });
+}
+
+function renderProfiles() {
+  elements.profileGroups.replaceChildren();
+  const groups = state.catalog ? state.catalog.groups : [];
+  elements.profileCount.textContent = String(groups.length);
+  if (!state.catalog) {
+    elements.profileGroups.append(node("p", "empty-state", "Profiles load with the catalog."));
+    return;
+  }
+  if (groups.length === 0) {
+    elements.profileGroups.append(node("p", "empty-state", "No profiles are available."));
+    return;
+  }
+
+  groups.forEach((group, index) => {
+    const details = node("details", "profile-card");
+    details.open = !state.collapsedGroups.has(group.name);
+    details.addEventListener("toggle", () => {
+      if (details.open) state.collapsedGroups.delete(group.name);
+      else state.collapsedGroups.add(group.name);
+    });
+    const summary = node("summary", "profile-summary");
+    const title = node("span", "profile-title");
+    title.append(node("strong", null, group.name));
+    title.append(node("span", "selection-meta", group.bundle ? "Complete bundle" : `${group.items.length} skills`));
+    summary.append(title);
+    details.append(summary);
+
+    const body = node("div", "profile-body");
+    const items = groupItems(group);
+    const selectedCount = items.filter((item) => isSelected(item.kind, item)).length;
+    const groupControl = node("label", "selection-control group-control");
+    const input = node("input");
+    input.type = "checkbox";
+    input.checked = items.length > 0 && selectedCount === items.length;
+    input.indeterminate = selectedCount > 0 && selectedCount < items.length;
+    input.disabled = !state.project || !group.enabled || items.length === 0 || items.some((item) => !item.enabled);
+    input.dataset.focusKey = `group\u0001${group.name}`;
+    const descriptionId = `profile-description-${index}`;
+    input.setAttribute("aria-describedby", descriptionId);
+    input.addEventListener("change", () => {
+      setManySelected(items, input.checked);
+      renderSelections(input.dataset.focusKey);
+    });
+    groupControl.append(input, node("span", null, `Select all in ${group.name}`));
+    body.append(groupControl);
+    body.append(node("p", "profile-description muted", group.bundle
+      ? "This profile is installed only as one complete bundle."
+      : "Changing this profile updates the same selections shown in every profile and source view."));
+    body.lastElementChild.id = descriptionId;
+
+    const list = node("ul", "profile-item-list");
+    if (group.bundle) {
+      group.nested_names.forEach((name) => {
+        const child = node("li", "profile-item");
+        const informational = { ...items[0], name, kind: "bundle" };
+        const label = selectionCheckbox(informational, `profile-child-${group.name}`, name, true);
+        label.querySelector("input").checked = items.length > 0 && isSelected("bundle", items[0]);
+        child.append(label);
+        list.append(child);
+      });
+    } else {
+      items.forEach((item) => {
+        const child = node("li", "profile-item");
+        child.append(selectionCheckbox(item, `profile-${group.name}`, item.name));
+        if (!item.enabled) child.append(node("span", "unavailable inline-status", "Unavailable"));
+        list.append(child);
+      });
+    }
+    body.append(list);
+    if (!group.enabled) body.append(node("p", "unavailable", "This profile is unavailable because of catalog diagnostics."));
+    details.append(body);
+    elements.profileGroups.append(details);
+  });
+}
+
 function matchesSearch(item, query) {
   const text = [item.source, item.name, item.description, item.kind].filter(Boolean).join(" ").toLocaleLowerCase();
   return text.includes(query);
 }
 
-function renderCatalogItem(item, selectedKeys) {
+function renderCatalogItem(item) {
   const card = node("article", "skill-card");
-  const selected = selectedKeys.has(identityKey(item));
+  const selected = isSelected(item.kind, item);
   card.dataset.selected = String(selected);
   card.dataset.enabled = String(item.enabled);
 
   const heading = node("div", "skill-heading");
-  heading.append(node("h4", null, item.name));
+  const title = node("h4");
+  title.append(selectionCheckbox(item, `source-${item.source}`, item.name));
+  heading.append(title);
   const label = selected ? "In browser draft" : item.kind;
   heading.append(node("span", selected ? "badge selected" : "badge", label));
   card.append(heading);
@@ -235,10 +418,6 @@ function renderCatalog() {
 
   const query = elements.search.value.trim().toLocaleLowerCase();
   const items = catalogItems().filter((item) => matchesSearch(item, query));
-  const selectedKeys = new Set([
-    ...state.draft.skills.map(identityKey),
-    ...state.draft.bundles.map(identityKey),
-  ]);
   elements.catalogSummary.textContent = query
     ? `${items.length} matching catalog item${items.length === 1 ? "" : "s"}.`
     : `${items.length} catalog item${items.length === 1 ? "" : "s"} across ${state.catalog.sources.length} sources.`;
@@ -262,7 +441,7 @@ function renderCatalog() {
       section.append(node("p", "empty-state", "No matching skills or bundles in this source."));
     } else {
       const grid = node("div", "skill-grid");
-      sourceItems.forEach((item) => grid.append(renderCatalogItem(item, selectedKeys)));
+      sourceItems.forEach((item) => grid.append(renderCatalogItem(item)));
       section.append(grid);
     }
     elements.catalogSources.append(section);

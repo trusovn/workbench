@@ -656,6 +656,15 @@ mutation belongs in verification.
   catalog and project diagnostics, and renders dynamic strings through text
   DOM APIs. Preview and Apply remain visibly disabled for Tasks 30 and 31;
   profile and individual selection behavior remains deferred to Task 29.
+- Task 29 adds accessible browser-draft selection over one flat ordinary-skill
+  identity set: expandable profile bulk controls derive checked, unchecked, and
+  indeterminate state; overlapping profile/source appearances stay synchronized;
+  the source view retains ungrouped items; and SDD is exposed only as one bundle
+  control with disabled informational child names. The project summary identifies
+  all selected items and provides explicit clearing for missing or unavailable
+  saved selections. Native labeled controls support keyboard and pointer use,
+  rerenders preserve initiating focus, and the client remains GET-only with
+  Preview and Apply disabled.
 - Invalid or manually edited lockfiles block Apply rather than authorize
   uncertain removals.
 - WEBrick is available in the planning environment but remains an explicit
