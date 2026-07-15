@@ -46,4 +46,7 @@ module Workbench
       super("preview inputs are invalid: #{details}")
     end
   end
+
+  # Raised when an ordinary skill cannot be staged and installed safely.
+  class OrdinaryInstallError < Error; end
 end
