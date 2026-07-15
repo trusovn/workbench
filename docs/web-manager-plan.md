@@ -604,6 +604,11 @@ mutation belongs in verification.
   partial-failure cleanup, the exact `.agents/skills/sdd` tree, ten generated
   `.codex/agents/sdd-*.toml` names, and digest coverage of `install.sh`,
   `skills/`, and `agents/`.
+- Task 20 adds the sole `sdd-installer` adapter and plans SDD as one bundle
+  action from the complete source digest. Install and update use fixed
+  server-owned `install.sh codex --src <sdd-source> --prefix <project>` argv;
+  removal adds only `--uninstall`, and the adapter rejects every identity other
+  than `source: sdd, name: sdd`.
 - Invalid or manually edited lockfiles block Apply rather than authorize
   uncertain removals.
 - WEBrick is available in the planning environment but remains an explicit

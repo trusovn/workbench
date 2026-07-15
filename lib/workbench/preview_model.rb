@@ -5,6 +5,7 @@ require_relative "desired_state"
 require_relative "errors"
 require_relative "ordinary_planner"
 require_relative "project_snapshot"
+require_relative "sdd_adapter"
 
 module Workbench
   PreviewYamlDiff = Struct.new(:before_yaml, :after_yaml, keyword_init: true)
@@ -45,12 +46,21 @@ module Workbench
       )
       reject_invalid(planning)
 
-      actions = Workbench.plan_ordinary_skills(
+      ordinary_actions = Workbench.plan_ordinary_skills(
         desired_state: desired_state,
         sources: planning.sources,
         destinations: planning.destinations,
         lock_state: planning.lock_state,
-      ).freeze
+      )
+      sdd_actions = Workbench.plan_sdd_bundle(
+        desired_state: desired_state,
+        catalog_bundles: @catalog.bundles,
+        sources: planning.sources,
+        destinations: planning.destinations,
+        lock_state: planning.lock_state,
+        project_root: @project_root,
+      )
+      actions = (ordinary_actions + sdd_actions).freeze
       missing_items = desired_state.skills.select(&:missing).map do |item|
         PreviewMissingItem.new(kind: "skill", source: item.source, name: item.name).freeze
       end.freeze
