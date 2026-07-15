@@ -17,4 +17,7 @@ module Workbench
 
   # Raised when a project management path is unsafe or has an unexpected type.
   class PathContainmentError < Error; end
+
+  # Raised when a filesystem tree cannot be represented safely and deterministically.
+  class TreeManifestError < Error; end
 end

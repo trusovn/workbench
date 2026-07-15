@@ -43,4 +43,6 @@ ruby -Itest test/project_discovery_test.rb
 
 ruby -Itest test/path_containment_test.rb
 
-echo "verify: CLI happy path, missing-PROJECT failure path, source registry, skill packages, catalog, profile groups, desired state, project discovery, and path containment passed"
+ruby -Itest test/tree_manifest_test.rb
+
+echo "verify: CLI happy path, missing-PROJECT failure path, source registry, skill packages, catalog, profile groups, desired state, project discovery, path containment, and tree manifests passed"
