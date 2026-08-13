@@ -1,2 +1,5 @@
 /repos/
 /skill-sources/
+/.task-run/
+tmp/
+cvs/

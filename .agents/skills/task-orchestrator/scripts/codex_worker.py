@@ -153,8 +153,7 @@ def start(args: argparse.Namespace) -> int:
         str(result_path),
         "--sandbox",
         args.sandbox,
-        "--ask-for-approval",
-        "never",
+        "--dangerously-bypass-approvals-and-sandbox",
     ]
     if args.model:
         command.extend(["--model", args.model])
