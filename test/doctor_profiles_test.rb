@@ -3,6 +3,7 @@ require "open3"
 require "shellwords"
 require "fileutils"
 require "tmpdir"
+require_relative "git_stub_helper"
 
 # Characterization tests for `work doctor` and `work profiles`.
 # All fixtures are temporary copies of the real repository;
@@ -35,7 +36,7 @@ def with_fixture(&block)
 end
 
 def run_work(tmpdir, *args)
-  stdout, stderr, status = Open3.capture3(
+  stdout, stderr, status = Open3.capture3(GitStub.environment,
     "ruby", "bin/work", "--root", Shellwords.escape(tmpdir), *args,
     chdir: tmpdir
   )
@@ -159,10 +160,10 @@ class DoctorMalformedRegistryTest < Minitest::Test
         "sources:\n  empty:\n    path: skill-sources/empty\n")
       stdout, stderr, status = run_work(tmpdir, "doctor")
       assert_equal 1, status.exitstatus
-      # Fixture .git points to the real repo, so "Git root is not" fires
+      # The fixture source lacks a .git marker, so Git-root validation fires
       # before "no skills found". Either failure is acceptable — the point
       # is that a broken source is rejected, not silently installed.
-      assert_match(/no skills found|Git root is not/, stderr)
+      assert_match(/no skills found|Git root is not|not an independent Git repository/, stderr)
     end
   end
 end
@@ -292,12 +293,12 @@ class SkillsPlanFailureTest < Minitest::Test
 
   def test_project_without_profile
     with_fixture do |tmpdir|
-      # Create a standalone project outside any git repo
+      # Create a standalone project without a .git marker.
       project = Dir.mktmpdir("standalone-project-")
       begin
         stdout, stderr, status = run_work(tmpdir, "skills", "plan", project)
         assert_equal 1, status.exitstatus
-        # The work script checks git_root; standalone dir is not a git repo
+        # The work script checks git_root; the stub rejects this directory.
         assert_match(/not an independent Git repository|project profile does not exist/, stderr)
       ensure
         FileUtils.rm_rf(project)

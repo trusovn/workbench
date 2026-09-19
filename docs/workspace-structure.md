@@ -1,6 +1,6 @@
 # Workspace structure and placement
 
-Status verified: 2026-07-14
+Status verified: 2026-09-19
 
 ## Physical layout
 
@@ -10,6 +10,9 @@ Status verified: 2026-07-14
 ├── README.md
 ├── Makefile
 ├── bin/work                  # thin human-invoked command
+├── lib/workbench/            # manager backend and domain code
+├── web/                      # manager browser assets
+├── scripts/verify            # local network-free verification gate
 ├── docs/
 ├── profiles/                 # reusable skill selections
 ├── sources.yaml              # logical source registry
@@ -33,20 +36,27 @@ root `.gitignore`.
 |---|---|---|
 | Operator quickstart | `README.md` | Commands and common skill workflow. |
 | Workspace placement policy | `docs/workspace-structure.md` | This document. |
+| Manager backend and domain code | `lib/workbench/` | Root-owned Ruby implementation for `make manager`. |
+| Manager browser assets | `web/` | Root-owned static HTML, CSS, and JavaScript served by the manager. |
 | Product or project code | `repos/<project>/` | One independent Git repository per project. |
 | General-purpose personal skill | `skill-sources/personal-skills/skills/<skill>/` | The directory containing `SKILL.md` is the source package. |
 | SDD skill | `skill-sources/sdd/skills/<skill>/` | SDD owns its release and test conventions. |
 | Tool-owned skill | `repos/<tool>/skills/<skill>/` | Keep it beside the tool whose contract it wraps. |
 | Reusable skill selection | `profiles/<profile>.yaml` | Uses source names and skill frontmatter names. |
 | Logical skill source | `sources.yaml` | Maps a stable name to a root-relative child repository. |
-| Project profile selection | `repos/<project>/.agent/profile.yaml` | Commit with the consuming project when portability is wanted. |
+| Legacy project profile selection | `repos/<project>/.agent/profile.yaml` | Used only by `work skills plan/apply`; commit it with the consuming project when portability is wanted. |
+| Manager desired state | `repos/<project>/.agent/skills.yaml` | Flat manager selection; independent of the legacy profile selection. |
+| Manager applied-state lock | `repos/<project>/.agent/skills-lock.yaml` | Manager ownership, source state, and recovery checkpoints. |
+| Manager-installed ordinary skill | `repos/<project>/.agents/skills/<skill>/` | Copy managed from its registered canonical source. |
+| Manager-installed SDD bundle | `repos/<project>/.agents/skills/sdd/` | SDD installer output containing its `skills/` and `agents/` trees. |
+| Manager-installed SDD agent | `repos/<project>/.codex/agents/sdd-*.toml` | SDD installer output owned with the bundle. |
 | Human-invoked wrapper | `bin/work` | Validates and translates profiles; `npx skills` installs. |
 | Installed skill copy | Agent- or project-specific skill directory | Distributed consumer; do not edit as source. |
 
 Do not create empty category directories. Add a directory when its first real
 file needs that placement.
 
-## Skill source and distribution
+## Legacy skill source and distribution
 
 Source repositories own skill content, references, scripts, fixtures, and
 evals. This root owns only source registration, selection, and distribution
@@ -63,6 +73,10 @@ skill source repository
 Edit at the source, validate there, and redistribute. External symlinks are
 acceptable for local experiments but are not the portable default because they
 may not resolve inside a sandbox or remote checkout.
+
+The manager is a separate Codex-only distribution path. Its operator flow and
+loopback authentication are documented in [`README.md`](../README.md); the
+manager-owned project outputs are listed above.
 
 ## Profile contract
 

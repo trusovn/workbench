@@ -22,6 +22,9 @@ class ServerStaticAssetsTest < Minitest::Test
       assert_includes index[:body], "aria-live="
       assert_includes index[:body], 'id="preview-results"'
       assert_includes index[:body], 'id="preview-actions"'
+      assert_includes index[:body], 'id="apply-results"'
+      assert_includes index[:body], 'id="completed-actions"'
+      assert_includes index[:body], 'data-focus-key="apply-results"'
       assert_match(/id="preview-button"[^>]*disabled/, index[:body])
       assert_match(/id="apply-button"[^>]*disabled/, index[:body])
 
@@ -39,9 +42,18 @@ class ServerStaticAssetsTest < Minitest::Test
       assert_includes javascript[:body], 'method: "POST"'
       assert_includes javascript[:body], "catalog_revision: state.catalog.revision"
       assert_includes javascript[:body], "project_revision: state.project.revision"
+      assert_includes javascript[:body], "({ source: item.source, name: item.name })"
+      assert_includes javascript[:body], '/apply`'
+      assert_includes javascript[:body], "{ plan_id: planId }"
+      assert_includes javascript[:body], "state.applyPending = true"
+      assert_includes javascript[:body], "state.applyPending = false"
+      assert_includes javascript[:body], "case \"stale_plan\""
+      assert_includes javascript[:body], "case \"plan_expired\""
+      assert_includes javascript[:body], "case \"invalid_apply\""
+      assert_includes javascript[:body], "case \"project_locked\""
+      assert_includes javascript[:body], "refreshAfterApply"
       assert_includes javascript[:body], ".textContent"
       refute_includes javascript[:body], ".innerHTML"
-      refute_includes javascript[:body], '/apply'
     end
   end
 

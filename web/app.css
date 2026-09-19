@@ -507,7 +507,8 @@ main {
 
 .yaml-preview,
 .action-preview,
-.warning-preview {
+.warning-preview,
+.apply-results {
   margin-top: 1.25rem;
   padding-top: 1.25rem;
   border-top: 1px solid var(--line);

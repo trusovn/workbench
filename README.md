@@ -12,6 +12,8 @@ small operator commands; it does not absorb the Git history of its children.
 ├── AGENTS.md
 ├── Makefile
 ├── bin/work
+├── lib/workbench/
+├── web/
 ├── docs/workspace-structure.md
 ├── profiles/
 ├── sources.yaml
@@ -22,7 +24,41 @@ small operator commands; it does not absorb the Git history of its children.
 The detailed placement rules live in
 [`docs/workspace-structure.md`](docs/workspace-structure.md).
 
-## Mental model
+## Two skill workflows
+
+The workbench has separate manager and legacy workflows. Use the manager for
+Codex projects that should be reconciled through a local browser UI; use the
+legacy CLI only for its existing profile-based `npx skills` flow. They do not
+share selection or ownership state, although both can write project-local skill
+destinations.
+
+### Local web manager
+
+The manager discovers the registered canonical sources, lets you choose skills
+for a direct child project under `repos/`, and applies a reviewed Preview.
+
+```bash
+make manager
+```
+
+The command prints a URL on `127.0.0.1:7331` with a one-time startup token.
+Open that exact URL in a local browser. The token is exchanged for an
+HttpOnly, `SameSite=Strict` session cookie and the browser is redirected to the
+manager; do not share the token URL. The server accepts only loopback requests
+and does not use `npx` or Git. Stop it with Ctrl+C.
+
+The manager requires Ruby's WEBrick library. If it is unavailable, install it
+for the Ruby used to run `make manager`:
+
+```bash
+gem install webrick
+```
+
+The manager saves its desired state and ownership lock separately from the
+legacy profile file. Exact project output locations are authoritative in
+[`docs/workspace-structure.md`](docs/workspace-structure.md).
+
+### Legacy profile CLI
 
 ```text
 canonical skill source
@@ -32,9 +68,9 @@ canonical skill source
     -> work skills apply materializes copies for Codex and Claude
 ```
 
-The workbench is deliberately thin. `npx skills` remains the installation
-engine; `bin/work` only validates local policy and translates profiles into
-installer commands.
+This legacy path remains deliberately thin. `npx skills` is its installation
+engine; `bin/work skills plan/apply` validates local policy and translates
+profiles into installer commands. It is not a browser-manager command.
 
 ## Commands
 
@@ -43,6 +79,7 @@ Run `make` to see the command summary.
 ```bash
 make doctor
 make profiles
+make manager
 make skills-plan PROJECT=repos/my-project
 make skills-apply PROJECT=repos/my-project
 make verify
@@ -52,6 +89,8 @@ make verify
   ignored-repository boundaries, and selected skill names.
 - `profiles` shows profile selections and every skill exposed by each registered
   source.
+- `manager` starts the local Codex web manager described above. It has its own
+  desired-state and lock files; it does not read `.agent/profile.yaml`.
 - `skills-plan` prints the exact installer commands for a project without
   changing it or using the network.
 - `skills-apply` runs those commands from the project. It adds or refreshes the
@@ -61,7 +100,7 @@ make verify
 `skills-apply` may cause `npx` to download the `skills` CLI on first use and
 therefore may require network access. Review `skills-plan` first.
 
-## Select profiles for a project
+## Select profiles for a legacy CLI project
 
 Create `.agent/profile.yaml` in the consuming project:
 

@@ -8,6 +8,7 @@ const state = {
   preview: null,
   previewGeneration: 0,
   previewPending: false,
+  applyPending: false,
   projectRequest: 0,
   collapsedGroups: new Set(),
 };
@@ -37,6 +38,12 @@ const elements = {
   previewActions: document.querySelector("#preview-actions"),
   warningCount: document.querySelector("#warning-count"),
   previewWarnings: document.querySelector("#preview-warnings"),
+  applyResults: document.querySelector("#apply-results"),
+  applyState: document.querySelector("#apply-state"),
+  applySummary: document.querySelector("#apply-summary"),
+  completedActionCount: document.querySelector("#completed-action-count"),
+  completedActions: document.querySelector("#completed-actions"),
+  applyFailure: document.querySelector("#apply-failure"),
 };
 
 function node(tag, className, text) {
@@ -82,6 +89,7 @@ async function postJson(path, body) {
     const error = new Error(payload && payload.error && payload.error.message ||
       `Request failed with status ${response.status}`);
     error.details = payload && payload.error;
+    error.status = response.status;
     throw error;
   }
   return payload;
@@ -97,8 +105,8 @@ function controlKey(context, item) {
 
 function copyDraft(selections) {
   return {
-    skills: selections ? selections.skills.map((item) => ({ ...item })) : [],
-    bundles: selections ? selections.bundles.map((item) => ({ ...item })) : [],
+    skills: selections ? selections.skills.map((item) => ({ source: item.source, name: item.name })) : [],
+    bundles: selections ? selections.bundles.map((item) => ({ source: item.source, name: item.name })) : [],
   };
 }
 
@@ -118,10 +126,12 @@ function populateProjects(selectedId) {
     option.selected = project.id === selectedId;
     elements.projectSelect.append(option);
   });
-  elements.projectSelect.disabled = false;
+  elements.projectSelect.disabled = state.applyPending;
 }
 
-async function loadProject(projectId, announce = true) {
+async function loadProject(projectId, announce = true, preserveApplyResult = false) {
+  if (state.applyPending) return;
+  if (!preserveApplyResult) clearApplyResult();
   const requestId = ++state.projectRequest;
   invalidatePreview("Project changed. Preview the current draft before applying.");
   if (!projectId) {
@@ -152,7 +162,10 @@ async function loadProject(projectId, announce = true) {
   }
 }
 
-async function refresh() {
+async function refresh(options = {}) {
+  const { preserveApplyResult = false } = options;
+  if (state.applyPending && !preserveApplyResult) return;
+  if (!preserveApplyResult) clearApplyResult();
   const selectedId = state.project && state.project.id;
   invalidatePreview("Catalog refresh started. Preview again after refresh completes.");
   elements.refreshButton.disabled = true;
@@ -170,7 +183,7 @@ async function refresh() {
     populateProjects(nextId);
     renderSelections();
     renderDiagnostics();
-    await loadProject(nextId, false);
+    await loadProject(nextId, false, preserveApplyResult);
     const refreshedAt = new Date();
     elements.lastRefresh.dateTime = refreshedAt.toISOString();
     elements.lastRefresh.textContent = refreshedAt.toLocaleTimeString([], {
@@ -180,10 +193,12 @@ async function refresh() {
     });
     const projectMessage = nextId ? ` Project ${nextId} is loaded.` : " No projects were found.";
     setStatus(`Refresh complete.${projectMessage}`, "success");
+    return { ok: true };
   } catch (error) {
     setStatus(`Refresh failed: ${error.message}`, "error");
+    return { ok: false, error };
   } finally {
-    elements.refreshButton.disabled = false;
+    elements.refreshButton.disabled = state.applyPending;
   }
 }
 
@@ -230,6 +245,7 @@ function renderProject() {
       remove.type = "button";
       remove.dataset.focusKey = `summary-clear\u0001${identityKey(selection)}`;
       remove.setAttribute("aria-label", `Clear ${selection.name} from the browser draft`);
+      remove.disabled = state.applyPending;
       remove.addEventListener("click", () => {
         setSelected(selection.kind, selection, false);
         renderSelections("selection-summary");
@@ -297,6 +313,8 @@ function isSelected(kind, item) {
 }
 
 function setSelected(kind, item, selected) {
+  if (state.applyPending) return;
+  clearApplyResult();
   invalidatePreview("Draft changed. Preview again before applying.");
   const property = kind === "skill" ? "skills" : "bundles";
   const key = identityKey(item);
@@ -329,9 +347,12 @@ function renderSelections(focusKey = null) {
 }
 
 function renderPreviewControls() {
-  elements.previewButton.disabled = !state.project || !state.catalog || state.previewPending;
+  elements.refreshButton.disabled = state.applyPending;
+  elements.projectSelect.disabled = state.applyPending || state.projects.length === 0;
+  elements.previewButton.disabled = !state.project || !state.catalog || state.previewPending || state.applyPending;
   elements.previewButton.textContent = state.previewPending ? "Previewing…" : "Preview changes";
-  elements.applyButton.disabled = !state.preview;
+  elements.applyButton.disabled = !state.preview || state.previewPending || state.applyPending;
+  elements.applyButton.textContent = state.applyPending ? "Applying…" : "Apply preview";
 }
 
 function invalidatePreview(message) {
@@ -439,8 +460,103 @@ function renderPreview(preview) {
   }
 }
 
+function clearApplyResult() {
+  elements.applyResults.hidden = true;
+  elements.applyState.textContent = "Not applied";
+  elements.applyState.className = "badge";
+  elements.applySummary.textContent = "";
+  elements.completedActionCount.textContent = "0";
+  elements.completedActions.replaceChildren();
+  elements.applyFailure.replaceChildren();
+}
+
+function renderCompletedAction(action, index) {
+  const item = node("li", "preview-action");
+  item.dataset.action = action.action;
+  const heading = node("div", "preview-action-heading");
+  const title = node("span", "preview-action-title");
+  title.append(node("strong", null, `${index + 1}. ${action.name}`));
+  title.append(node("span", "selection-meta", `${action.source} · ${action.kind}`));
+  heading.append(title);
+  heading.append(node("span", `badge action-${action.action}`, action.action));
+  heading.append(node("span", "badge installed", "Completed"));
+  item.append(heading);
+  return item;
+}
+
+function renderApplyResult(result, projectId) {
+  elements.applyResults.hidden = false;
+  elements.applyFailure.replaceChildren();
+  elements.completedActionCount.textContent = String(result.completed_actions.length);
+  elements.completedActions.replaceChildren();
+  result.completed_actions.forEach((action, index) => {
+    elements.completedActions.append(renderCompletedAction(action, index));
+  });
+  if (result.completed_actions.length === 0) {
+    elements.completedActions.append(node("li", "empty-state", "No filesystem actions were required."));
+  }
+
+  if (result.status === "completed") {
+    elements.applyState.textContent = "Completed";
+    elements.applyState.className = "badge current";
+    elements.applySummary.textContent =
+      `Apply completed for ${projectId}. Refreshing current project state; Preview again before another Apply.`;
+    return;
+  }
+
+  const failure = result.failure;
+  elements.applyState.textContent = "Incomplete";
+  elements.applyState.className = "badge invalid";
+  elements.applySummary.textContent =
+    `Apply stopped after ${result.completed_actions.length} completed action${result.completed_actions.length === 1 ? "" : "s"}. ` +
+    "The desired state may already be saved. Refreshing current project state is required before recovery.";
+  if (!failure) return;
+
+  const wrapper = node("div", "preview-error");
+  wrapper.setAttribute("role", "alert");
+  wrapper.append(node("strong", null, `Could not ${failure.action.action} ${failure.action.name}`));
+  wrapper.append(node("p", null, failure.message));
+  wrapper.append(node("p", "diagnostic-meta", `${failure.stage} · ${failure.action.source} · ${failure.action.destination}`));
+  wrapper.append(node("p", null, "Correct the reported problem, then Preview again before applying."));
+  elements.applyFailure.append(wrapper);
+}
+
+function applyRecoveryMessage(error) {
+  const details = error.details || {};
+  switch (details.code) {
+    case "stale_plan":
+      return `Preview is stale${details.input ? ` because ${details.input} changed` : ""}. Refresh and Preview again before applying.`;
+    case "plan_expired":
+      return "Preview expired before Apply. Refresh and Preview again before applying.";
+    case "invalid_apply":
+      return "Apply was rejected before it could run. Refresh and Preview again before applying.";
+    case "project_locked":
+      return "Another Apply is active for this project. It was not retried; refresh and Preview again after that Apply finishes.";
+    case "plan_not_found":
+      return "Preview is no longer available. Refresh and Preview again before applying.";
+    default:
+      return `Apply could not run: ${error.message}. Refresh and Preview again before applying.`;
+  }
+}
+
+function renderApplyError(error) {
+  elements.applyResults.hidden = false;
+  elements.applyState.textContent = "Not applied";
+  elements.applyState.className = "badge invalid";
+  elements.applySummary.textContent = applyRecoveryMessage(error);
+  elements.completedActionCount.textContent = "0";
+  elements.completedActions.replaceChildren();
+  elements.completedActions.append(node("li", "empty-state", "No filesystem actions completed."));
+  const wrapper = node("div", "preview-error");
+  wrapper.setAttribute("role", "alert");
+  wrapper.append(node("strong", null, error.details && error.details.code ? `Apply unavailable: ${error.details.code}` : "Apply unavailable"));
+  wrapper.append(node("p", null, error.message));
+  elements.applyFailure.replaceChildren(wrapper);
+}
+
 async function previewDraft() {
-  if (!state.project || !state.catalog || state.previewPending) return;
+  if (!state.project || !state.catalog || state.previewPending || state.applyPending) return;
+  clearApplyResult();
   invalidatePreview("Validating the complete browser draft…");
   const generation = state.previewGeneration;
   state.previewPending = true;
@@ -481,7 +597,7 @@ function selectionCheckbox(item, context, labelText, informational = false) {
   const input = node("input");
   input.type = "checkbox";
   input.checked = isSelected(item.kind, item);
-  input.disabled = informational || !state.project || !item.enabled;
+  input.disabled = informational || !state.project || !item.enabled || state.applyPending;
   input.dataset.focusKey = controlKey(context, item);
   input.addEventListener("change", () => {
     setSelected(item.kind, item, input.checked);
@@ -534,7 +650,7 @@ function renderProfiles() {
     input.type = "checkbox";
     input.checked = items.length > 0 && selectedCount === items.length;
     input.indeterminate = selectedCount > 0 && selectedCount < items.length;
-    input.disabled = !state.project || !group.enabled || items.length === 0 || items.some((item) => !item.enabled);
+    input.disabled = state.applyPending || !state.project || !group.enabled || items.length === 0 || items.some((item) => !item.enabled);
     input.dataset.focusKey = `group\u0001${group.name}`;
     const descriptionId = `profile-description-${index}`;
     input.setAttribute("aria-describedby", descriptionId);
@@ -644,5 +760,53 @@ elements.refreshButton.addEventListener("click", refresh);
 elements.projectSelect.addEventListener("change", (event) => loadProject(event.target.value));
 elements.search.addEventListener("input", renderCatalog);
 elements.previewButton.addEventListener("click", previewDraft);
+elements.applyButton.addEventListener("click", applyPreview);
+
+async function applyPreview() {
+  if (!state.project || !state.preview || state.previewPending || state.applyPending) return;
+
+  const projectId = state.project.id;
+  const planId = state.preview.plan_id;
+  if (!planId) return;
+
+  state.applyPending = true;
+  state.preview = null;
+  state.previewGeneration += 1;
+  elements.previewState.textContent = "Applying";
+  elements.previewState.className = "badge current";
+  elements.previewSummary.textContent = "Apply runs synchronously. Conflicting controls are locked until it finishes.";
+  clearApplyResult();
+  renderSelections();
+  setStatus(`Applying the preview for ${projectId}…`);
+
+  let outcome;
+  let refreshAfterApply = true;
+  try {
+    const result = await postJson(`/api/v1/projects/${encodeURIComponent(projectId)}/apply`, { plan_id: planId });
+    renderApplyResult(result, projectId);
+    outcome = result.status === "completed"
+      ? `Apply completed for ${projectId}.`
+      : `Apply stopped after ${result.completed_actions.length} completed action${result.completed_actions.length === 1 ? "" : "s"}.`;
+  } catch (error) {
+    renderApplyError(error);
+    outcome = applyRecoveryMessage(error);
+    refreshAfterApply = !(error.details && error.details.code === "project_locked");
+  } finally {
+    state.applyPending = false;
+    if (!refreshAfterApply) {
+      setStatus(outcome, "error");
+    } else {
+      const refreshResult = await refresh({ preserveApplyResult: true });
+      if (refreshResult && refreshResult.ok) {
+        setStatus(`${outcome} Current catalog and project state were refreshed. Preview again before applying.`, outcome.startsWith("Apply completed") ? "success" : "error");
+      } else {
+        const message = refreshResult && refreshResult.error ? refreshResult.error.message : "Refresh did not start";
+        setStatus(`${outcome} Current state could not be refreshed: ${message}`, "error");
+      }
+    }
+    renderSelections();
+    restoreFocus("apply-results");
+  }
+}
 
 refresh();

@@ -3,6 +3,7 @@ require "open3"
 require "shellwords"
 require "fileutils"
 require "tmpdir"
+require_relative "git_stub_helper"
 
 # Characterization tests for `work skills plan` and `work skills apply`.
 # All fixtures are temporary copies of the real repository;
@@ -35,7 +36,7 @@ def with_fixture(&block)
 end
 
 def run_work(tmpdir, *args)
-  stdout, stderr, status = Open3.capture3(
+  stdout, stderr, status = Open3.capture3(GitStub.environment,
     "ruby", "bin/work", "--root", Shellwords.escape(tmpdir), *args,
     chdir: tmpdir
   )
@@ -49,18 +50,11 @@ end
 class SkillsPlanHappyPathTest < Minitest::Test
   def setup
     @project = Dir.mktmpdir("planned-project-")
-    # The project must be an independent Git repository; project_path()
-    # calls git_root() which rejects anything without a .git.
-    Open3.capture2e("git", "init", chdir: @project)
-    Open3.capture2e("git", "config", "user.email", "test@test.com", chdir: @project)
-    Open3.capture2e("git", "config", "user.name", "Test", chdir: @project)
+    FileUtils.mkdir_p(File.join(@project, ".git"))
     # Create the project profile that references workbench profiles by name.
     profile_path = File.join(@project, ".agent", "profile.yaml")
     FileUtils.mkdir_p(File.dirname(profile_path))
     File.write(profile_path, "profiles:\n  - sdd\n")
-    # Commit so git_root() succeeds.
-    Open3.capture2e("git", "add", ".", chdir: @project)
-    Open3.capture2e("git", "commit", "-m", "initial", chdir: @project)
   end
 
   def teardown
@@ -139,7 +133,7 @@ class SkillsApplyFailureTest < Minitest::Test
       begin
         stdout, stderr, status = run_work(tmpdir, "skills", "apply", project)
         assert_equal 1, status.exitstatus
-        # The work script checks git_root; standalone dir is not a git repo
+        # The work script checks git_root; the stub rejects this directory.
         assert_match(/not an independent Git repository|project profile does not exist/, stderr)
       ensure
         FileUtils.rm_rf(project)
@@ -156,15 +150,10 @@ class SkillsApplyFailureTest < Minitest::Test
         "name: placeholder\nagents:\n  - codex\nskills:\n  - source: personal-skills\n    include:\n      - idea-brief\n")
 
       project = Dir.mktmpdir("unknown-profile-project-")
-      # Must be a git repo for project_path() to succeed past git_root check.
-      Open3.capture2e("git", "init", chdir: project)
-      Open3.capture2e("git", "config", "user.email", "test@test.com", chdir: project)
-      Open3.capture2e("git", "config", "user.name", "Test", chdir: project)
+      FileUtils.mkdir_p(File.join(project, ".git"))
       profile_path = File.join(project, ".agent", "profile.yaml")
       FileUtils.mkdir_p(File.dirname(profile_path))
       File.write(profile_path, "profiles:\n  - nonexistent\n")
-      Open3.capture2e("git", "add", ".", chdir: project)
-      Open3.capture2e("git", "commit", "-m", "initial", chdir: project)
       begin
         stdout, stderr, status = run_work(tmpdir, "skills", "apply", project)
         assert_equal 1, status.exitstatus
