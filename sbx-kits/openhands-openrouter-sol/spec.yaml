@@ -1,0 +1,27 @@
+schemaVersion: "2"
+kind: mixin
+name: openrouter-sol
+description: "OpenRouter configuration for GPT-5.6 Sol in OpenHands"
+
+credentials:
+  - service: openrouter
+    required: true
+    apiKey:
+      name: LLM_API_KEY
+      proxyManaged: true
+      inject:
+        - domain: openrouter.ai
+          scheme: bearer
+
+permissions:
+  network:
+    allow:
+      - openrouter.ai
+      - pypi.org
+      - "*.pypi.org"
+      - files.pythonhosted.org
+
+environment:
+  variables:
+    LLM_MODEL: "openrouter/openai/gpt-5.6-sol"
+    LLM_BASE_URL: "https://openrouter.ai/api/v1"
